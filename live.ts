@@ -1,12 +1,8 @@
 /**
  * Text while you still talk, from a model that only knows whole recordings: it hears the same piece
  * again and again as it grows. Its newest words are guesses ("staff" until it hears "styles in"),
- * and what is typed cannot be taken back, so a word counts once two passes in a row agree on it and
- * it is not the last one. The last one counts when more sound adds nothing: you paused.
+ * so each pass types over what the one before got wrong.
  */
-
-/** Seconds of sound without a new word that make a pause. Loudness would not tell in a noisy room. */
-const PAUSE = 1;
 
 /** Written without spaces between words. */
 const UNSPACED =
@@ -33,83 +29,87 @@ export function words(text: string): string[] {
 
 const plain = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
+/** Words from the end that may still change. Those before stay: long rewrites are hard to follow. */
+const CHANGEABLE = 12;
+/** The model ends every guess like a sentence, though you are in the middle of one. */
+const GUESSED_END = /[.,…。、，]*\s*$/u;
+
+/** `text` takes the place of `over`, which was typed last. */
+export type Change = { text: string; over: string };
+
 export class LiveText {
-  #before: string[] = [];
-  /** How long the piece was when its words last changed. */
-  #changedAt = 0;
+  /** The words of the piece as they stand. */
   #typed: string[] = [];
 
-  /** Takes what the model hears in the piece's first `seconds`. Returns the words now certain. */
-  hear(text: string, seconds: number): string {
-    const now = words(text);
-    const before = this.#before;
-    this.#before = now;
-    if (now.map(plain).join(" ") !== before.map(plain).join(" ")) this.#changedAt = seconds;
-    const guesses = seconds - this.#changedAt >= PAUSE ? 0 : 1;
-    const from = this.#end(now, before);
-    if (from === null) return "";
-    let certain = from;
-    while (certain < now.length - guesses && now[certain] === before[certain]) certain++;
-    this.#typed = now.slice(0, certain);
-    return now.slice(from, certain).join("");
+  /** Takes what the model hears so far. */
+  hear(text: string): Change {
+    const now = words(text.replace(GUESSED_END, ""));
+    const last = now.pop();
+    if (last === undefined) return { text: "", over: "" };
+    const { typed, next } = this.#merge([...now, last.trimEnd()]);
+    // Less than what is settled: a slip, which the next pass mends.
+    if (next.length >= CHANGEABLE) return { text: "", over: "" };
+    return this.#become(typed);
   }
 
   /**
-   * Where the typed words end in `now`. It may hear some differently by now ("er griff" for
-   * "ergriff"); then two passes must agree on that and on the last typed word, else null: the next
-   * pass may come back to what is typed.
+   * Takes what the model made of the whole piece. A piece is cut in a pause some seconds back, so
+   * words from after the cut may be typed already: unless it is the `last`, they start the next.
    */
-  #end(now: string[], before: string[]): number | null {
-    const typed = this.#typed.map(plain);
-    const heard = now.map(plain);
-    if (typed.every((word, i) => word === heard[i])) return typed.length;
-    const [used, end, changes] = this.#meeting(now);
-    const same = used === typed.length && typed.at(-1) === heard[end - 1] &&
-      changes <= Math.max(2, typed.length / 4) &&
-      heard.slice(0, end).every((word, i) => word === plain(before[i] ?? ""));
-    return same ? end : null;
+  finish(text: string, last: boolean): Change {
+    const { typed, next } = this.#merge(words(text));
+    const change = this.#become(last ? typed : [...typed, ...next]);
+    this.#typed = last ? [] : next;
+    return change;
   }
 
-  /**
-   * Takes what the model made of the whole piece. Returns the rest of it. A piece is cut in a pause
-   * some seconds back, so words from after the cut may be typed already: they start the next piece.
-   */
-  finish(text: string): string {
-    const final = words(text);
-    const [typed, heard] = this.#meeting(final);
-    this.#before = [];
-    this.#typed = this.#typed.slice(typed);
-    return final.slice(heard).join("");
+  #become(typed: string[]): Change {
+    const over = this.#typed.join("");
+    this.#typed = typed;
+    return { text: typed.join(""), over };
   }
 
-  /**
-   * How many of the typed and of the final words tell the same, though some may be heard differently
-   * now: the fewest changes from one to the other (edit distance) that use up either of them.
-   */
-  #meeting(final: string[]): [typed: number, heard: number, changes: number] {
-    const typed = this.#typed.map(plain);
-    const heard = final.map(plain);
-    let best: [number, number] = [0, 0];
-    let fewest = Infinity;
-    let row: number[] = [];
-    for (let i = 0; i <= typed.length; i++) {
-      const next: number[] = [];
-      for (let j = 0; j <= heard.length; j++) {
-        const changes = i === 0 ? j : j === 0 ? i : Math.min(
-          row[j - 1]! + (typed[i - 1] === heard[j - 1] ? 0 : 1),
-          row[j]! + 1,
-          next[j - 1]! + 1,
-        );
-        next.push(changes);
-        // Of equals the longest: rather a word too few than one twice.
-        const end = i === typed.length || j === heard.length;
-        if (end && (changes < fewest || changes === fewest && i + j >= best[0] + best[1])) {
-          fewest = changes;
-          best = [i, j];
-        }
-      }
-      row = next;
+  /** The piece's words when `heard` is all of it, and the typed ones that lie beyond it. */
+  #merge(heard: string[]): { typed: string[]; next: string[] } {
+    const settled = this.#typed.slice(0, -CHANGEABLE);
+    const [used, end] = meeting(settled, heard);
+    // Less than what is settled.
+    if (used < settled.length) {
+      return { typed: this.#typed.slice(0, used), next: this.#typed.slice(used) };
     }
-    return [...best, fewest];
+    const rest = heard.slice(end);
+    const guessed = this.#typed.slice(settled.length);
+    return { typed: [...settled, ...rest], next: guessed.slice(meeting(guessed, rest)[0]) };
   }
+}
+
+/**
+ * How many of the `typed` and of the `heard` words tell the same, though some may be heard
+ * differently now: the fewest changes from one to the other (edit distance) that use up either.
+ */
+function meeting(typedWords: string[], heardWords: string[]): [typed: number, heard: number] {
+  const typed = typedWords.map(plain);
+  const heard = heardWords.map(plain);
+  let best: [number, number] = [0, 0];
+  let fewest = Infinity;
+  let row: number[] = [];
+  for (let i = 0; i <= typed.length; i++) {
+    const next: number[] = [];
+    for (let j = 0; j <= heard.length; j++) {
+      const changes = i === 0 ? j : j === 0 ? i : Math.min(
+        row[j - 1]! + (typed[i - 1] === heard[j - 1] ? 0 : 1),
+        row[j]! + 1,
+        next[j - 1]! + 1,
+      );
+      next.push(changes);
+      // Of equals the longest: rather a word too few than one twice.
+      const end = i === typed.length || j === heard.length;
+      if (end && (changes < fewest || changes === fewest && i + j >= best[0] + best[1])) {
+        fewest = changes;
+        best = [i, j];
+      }
+    }
+    row = next;
+  }
+  return best;
 }

@@ -2,7 +2,7 @@ import { assert, assertEquals } from "@std/assert";
 import { isSilent, level, quietestPoint, RATE, Recording } from "./audio.ts";
 import { DEFAULT_CONFIG, sanitizeConfig } from "./config.ts";
 import { tarFiles } from "./downloads.ts";
-import { LiveText, words } from "./live.ts";
+import { type Change, LiveText, words } from "./live.ts";
 import { enginePackage } from "./models.ts";
 
 /** Noise as loud as speech, with silence between `from` and `to` seconds. */
@@ -28,91 +28,68 @@ Deno.test("a long recording is cut in a pause, and nothing is lost", () => {
   assertEquals(pieces[0]!.length + pieces[1]!.length, whole.length);
 });
 
-Deno.test("live: only words two passes agree on, never the newest, and each one once", () => {
+/** What stands on the screen after each step. */
+function screen() {
+  const live = new LiveText();
+  let text = "";
+  const apply = (change: Change) => {
+    assert(text.endsWith(change.over), `"${text}" does not end with "${change.over}"`);
+    return text = text.slice(0, text.length - change.over.length) + change.text;
+  };
+  return {
+    hear: (heard: string) => apply(live.hear(heard)),
+    finish: (heard: string, last = true) => apply(live.finish(heard, last)),
+  };
+}
+
+Deno.test("live: every word at once, and changed when it is heard differently", () => {
   // As Qwen3 ASR heard it.
-  const live = new LiveText();
-  const typed = [
-    "However, due to",
-    "However, due to the slow communication.",
-    "However, due to the slow communication channels, staff.",
-    "However, due to the slow communication channels, styles in the West.",
-    "However, due to the slow communication channels, styles in the West could lag behind.",
-  ].map((heard) => live.hear(heard, 0));
-  assertEquals(typed, [
-    "",
-    "However, due to ",
-    "the slow ",
-    "communication channels, ",
-    "styles in the ",
-  ]);
+  const { hear, finish } = screen();
+  assertEquals(hear("However, due to"), "However, due to");
+  assertEquals(
+    hear("However, due to the slow communication channels, staff."),
+    "However, due to the slow communication channels, staff",
+  );
+  assertEquals(
+    hear("However, due to the slow communication channels, styles in the West."),
+    "However, due to the slow communication channels, styles in the West",
+  );
   const whole = "However, due to the slow communication channels, styles in the West could lag.";
-  assertEquals(live.finish(whole), "West could lag. ");
-  // The next piece starts anew.
-  assertEquals(live.finish("Hello."), "Hello. ");
+  assertEquals(finish(whole), `${whole} `);
 });
 
-Deno.test("live: a changed mind types nothing twice", () => {
-  const live = new LiveText();
-  live.hear("I scream now and", 0);
-  assertEquals(live.hear("I scream now and then", 0), "I scream now and ");
-  assertEquals(live.hear("Ice cream now and then we", 0), "");
-  assertEquals(live.finish("Ice cream now and then we go."), "then we go. ");
-  live.hear("one two three four", 0);
-  live.hear("one two three four five", 0);
-  // One word fewer than was typed.
-  assertEquals(live.finish("Twelve three four five six."), "five six. ");
+Deno.test("live: what is long settled stays", () => {
+  const { hear, finish } = screen();
+  const rest = "one two three four five six seven eight nine ten eleven twelve";
+  hear(`Ergriff auch ${rest}`);
+  assertEquals(hear(`Er griff auch ${rest} thirteen`), `Ergriff auch ${rest} thirteen`);
+  // A slip of the model takes nothing away.
+  assertEquals(hear("Ergriff"), `Ergriff auch ${rest} thirteen`);
+  assertEquals(finish(`Er griff auch ${rest} 13.`), `Ergriff auch ${rest} 13. `);
 });
 
-Deno.test("live: a piece worded differently in the end does not start over", () => {
-  const live = new LiveText();
-  const heard = "years. And so, my fellow Americans, ask not what your country can do for";
-  live.hear(heard, 0);
-  live.hear(heard, 0);
-  live.hear(`${heard} you`, 0);
-  const whole = "And so my fellow Americans. Ask not what your country can do for you. Ask what";
-  assertEquals(live.finish(whole), "you. Ask what ");
-});
-
-Deno.test("live: words typed from after a cut are not typed again with the next piece", () => {
-  const live = new LiveText();
-  const heard = "30 years. And so, my fellow Americans, ask not what your country";
-  live.hear(heard, 0);
-  live.hear(heard, 0);
-  assertEquals(live.finish("30 years. And so, my fellow Americans."), "");
-  live.hear("Ask not what your country can do", 0);
-  assertEquals(live.hear("Ask not what your country can do for you.", 0), "country can do ");
-  assertEquals(live.finish("Ask not what your country can do for you."), "for you. ");
-});
-
-Deno.test("live: the last word is typed in a pause, and what follows goes on from it", () => {
-  const live = new LiveText();
-  assertEquals(live.hear("Hello there.", 2), "");
-  assertEquals(live.hear("Hello there.", 2.7), "Hello ");
-  assertEquals(live.hear("Hello there.", 3.4), "there. ");
-  assertEquals(live.hear("Hello there.", 4.1), "");
-  assertEquals(live.hear("Hello there, my friend.", 5), "");
-  assertEquals(live.hear("Hello there, my friend.", 5.7), "my ");
-  assertEquals(live.finish("Hello there, my friend."), "friend. ");
-});
-
-Deno.test("live: typing goes on when a typed word is heard differently for good", () => {
-  const live = new LiveText();
-  live.hear("Ergriff auch alles", 0);
-  assertEquals(live.hear("Ergriff auch alles", 0), "Ergriff auch ");
-  assertEquals(live.hear("Er griff auch alles an, was", 0), "");
-  assertEquals(live.hear("Er griff auch alles an, was ins", 0), "alles an, was ");
-  // Something else altogether is not trusted.
-  live.hear("Nur das hier und sonst nichts", 0);
-  assertEquals(live.hear("Nur das hier und sonst nichts", 0), "");
-  assertEquals(live.finish("Er griff auch alles an, was ins Wasser kam."), "ins Wasser kam. ");
+Deno.test("live: words from after a cut belong to the next piece", () => {
+  const { hear, finish } = screen();
+  hear("30 years. And so, my fellow Americans, ask not what your cow");
+  assertEquals(
+    finish("30 years. And so, my fellow Americans.", false),
+    "30 years. And so, my fellow Americans. ask not what your cow",
+  );
+  assertEquals(
+    hear("Ask not what your country can do"),
+    "30 years. And so, my fellow Americans. Ask not what your country can do",
+  );
+  assertEquals(
+    finish("Ask not what your country can do for you."),
+    "30 years. And so, my fellow Americans. Ask not what your country can do for you. ",
+  );
 });
 
 Deno.test("live: writing without spaces goes by character", () => {
   assertEquals(words("今日は GPU です。").join("|"), "今|日|は|GPU |で|す|。");
-  const live = new LiveText();
-  live.hear("今日は", 0);
-  assertEquals(live.hear("今日は晴れ", 0), "今日は");
-  assertEquals(live.finish("今日は晴れです。"), "晴れです。");
+  const { hear, finish } = screen();
+  assertEquals(hear("今日は。"), "今日は");
+  assertEquals(finish("今日は晴れです。"), "今日は晴れです。");
 });
 
 Deno.test("silence is told from speech", () => {

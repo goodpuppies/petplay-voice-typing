@@ -6,9 +6,10 @@ keyboard and types what you say, wherever the keyboard types.
 It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
 
 - **Tap** the microphone, talk, and tap again. Or **hold** it while you talk.
-- On a graphics card the words appear while you talk, two or three seconds behind. A word is typed
-  once it is certain, the last one when you pause, as nothing typed is taken back. On a processor they come some sentences at a
-  time. This can be turned off, and then everything is typed when you stop.
+- On a graphics card the words appear while you talk, and a word is corrected in place when the rest
+  of the sentence makes it clearer. Click elsewhere or press a key of the VR keyboard meanwhile, and
+  nothing before that is changed any more. On a processor they come some sentences at a time. This
+  can be turned off, and then everything is typed when you stop.
 - Nothing presses Enter for you.
 - Everything runs on this PC. Nothing you say leaves it.
 - The first press downloads the speech engine (23 MB) and the model (2.2 GB), then you press again.
@@ -37,7 +38,7 @@ card and 7.5 s on an 8-core processor. The model leaves memory after five minute
 | `mod.ts` | adds the button and the settings page |
 | `actor.ts` | the button's presses, downloads, muting, and typing the text |
 | `worker.ts` | a process of its own that records and transcribes, so a crash there stays there |
-| `live.ts` | which words are certain while you still talk |
+| `live.ts` | what to type over while you still talk |
 | `microphone.ts` | `pw-record` (or `parec`, `arecord`) on Linux, winmm on Windows |
 | `engine.ts` | [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) through its C API |
 | `models.ts`, `downloads.ts` | what is downloaded, pinned by hash |

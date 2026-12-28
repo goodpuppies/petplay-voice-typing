@@ -9,8 +9,8 @@ export type ToWorker =
 export type FromWorker =
   | { is: "loaded"; backend: string }
   | { is: "level"; level: number }
-  /** The next words, each with the space after it. Only at its end unless `live`. */
-  | { is: "words"; text: string }
+  /** `text` in place of `over`, which was typed last. Only at the recording's end unless `live`. */
+  | { is: "words"; text: string; over: string }
   /** The end of a recording: all its words were sent. `silent`: there was nothing to hear. */
   | { is: "done"; silent: boolean }
   /** `fatal`: the process is of no more use. */

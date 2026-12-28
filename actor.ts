@@ -143,7 +143,7 @@ function heard(message: FromWorker): void {
       if (state.phase === "recording") button({ fill: message.level });
       return;
     case "words":
-      type(message.text);
+      type(message.text, message.over);
       return;
     case "done":
       finish();
@@ -162,9 +162,9 @@ function heard(message: FromWorker): void {
 /** One after another: pieces of a sentence must not pass each other. */
 let typing: Promise<void> = Promise.resolve();
 
-function type(text: string): void {
+function type(text: string, over: string): void {
   typing = typing.then(async () => {
-    if (!await typeText(text)) problem("there is no keyboard to type with");
+    if (!await typeText(text, over)) problem("there is no keyboard to type with");
   }).catch((error) => problem(messageOf(error)));
 }
 
