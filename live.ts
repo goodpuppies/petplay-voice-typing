@@ -2,8 +2,11 @@
  * Text while you still talk, from a model that only knows whole recordings: it hears the same piece
  * again and again as it grows. Its newest words are guesses ("staff" until it hears "styles in"),
  * and what is typed cannot be taken back, so a word counts once two passes in a row agree on it and
- * it is not the last one.
+ * it is not the last one. The last one counts when more sound adds nothing: you paused.
  */
+
+/** Seconds of sound without a new word that make a pause. Loudness would not tell in a noisy room. */
+const PAUSE = 1;
 
 /** Written without spaces between words. */
 const UNSPACED =
@@ -32,18 +35,39 @@ const plain = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""
 
 export class LiveText {
   #before: string[] = [];
+  /** How long the piece was when its words last changed. */
+  #changedAt = 0;
   #typed: string[] = [];
 
-  /** Takes what the model hears so far. Returns the words that are now certain. */
-  hear(text: string): string {
+  /** Takes what the model hears in the piece's first `seconds`. Returns the words now certain. */
+  hear(text: string, seconds: number): string {
     const now = words(text);
     const before = this.#before;
     this.#before = now;
-    // It changed its mind about what is typed already; the next pass may come back to it.
-    if (!this.#typed.every((word, i) => plain(word) === plain(now[i] ?? ""))) return "";
-    let certain = this.#typed.length;
-    while (certain < now.length - 1 && now[certain] === before[certain]) certain++;
-    return this.#type(now.slice(this.#typed.length, certain));
+    if (now.map(plain).join(" ") !== before.map(plain).join(" ")) this.#changedAt = seconds;
+    const guesses = seconds - this.#changedAt >= PAUSE ? 0 : 1;
+    const from = this.#end(now, before);
+    if (from === null) return "";
+    let certain = from;
+    while (certain < now.length - guesses && now[certain] === before[certain]) certain++;
+    this.#typed = now.slice(0, certain);
+    return now.slice(from, certain).join("");
+  }
+
+  /**
+   * Where the typed words end in `now`. It may hear some differently by now ("er griff" for
+   * "ergriff"); then two passes must agree on that and on the last typed word, else null: the next
+   * pass may come back to what is typed.
+   */
+  #end(now: string[], before: string[]): number | null {
+    const typed = this.#typed.map(plain);
+    const heard = now.map(plain);
+    if (typed.every((word, i) => word === heard[i])) return typed.length;
+    const [used, end, changes] = this.#meeting(now);
+    const same = used === typed.length && typed.at(-1) === heard[end - 1] &&
+      changes <= Math.max(2, typed.length / 4) &&
+      heard.slice(0, end).every((word, i) => word === plain(before[i] ?? ""));
+    return same ? end : null;
   }
 
   /**
@@ -58,16 +82,11 @@ export class LiveText {
     return final.slice(heard).join("");
   }
 
-  #type(certain: string[]): string {
-    this.#typed.push(...certain);
-    return certain.join("");
-  }
-
   /**
    * How many of the typed and of the final words tell the same, though some may be heard differently
    * now: the fewest changes from one to the other (edit distance) that use up either of them.
    */
-  #meeting(final: string[]): [typed: number, heard: number] {
+  #meeting(final: string[]): [typed: number, heard: number, changes: number] {
     const typed = this.#typed.map(plain);
     const heard = final.map(plain);
     let best: [number, number] = [0, 0];
@@ -91,6 +110,6 @@ export class LiveText {
       }
       row = next;
     }
-    return best;
+    return [...best, fewest];
   }
 }

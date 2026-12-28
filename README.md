@@ -7,7 +7,7 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
 
 - **Tap** the microphone, talk, and tap again. Or **hold** it while you talk.
 - On a graphics card the words appear while you talk, two or three seconds behind. A word is typed
-  once it is certain, as nothing typed is taken back. On a processor they come some sentences at a
+  once it is certain, the last one when you pause, as nothing typed is taken back. On a processor they come some sentences at a
   time. This can be turned off, and then everything is typed when you stop.
 - Nothing presses Enter for you.
 - Everything runs on this PC. Nothing you say leaves it.

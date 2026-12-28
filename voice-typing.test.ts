@@ -37,7 +37,7 @@ Deno.test("live: only words two passes agree on, never the newest, and each one 
     "However, due to the slow communication channels, staff.",
     "However, due to the slow communication channels, styles in the West.",
     "However, due to the slow communication channels, styles in the West could lag behind.",
-  ].map((heard) => live.hear(heard));
+  ].map((heard) => live.hear(heard, 0));
   assertEquals(typed, [
     "",
     "However, due to ",
@@ -53,12 +53,12 @@ Deno.test("live: only words two passes agree on, never the newest, and each one 
 
 Deno.test("live: a changed mind types nothing twice", () => {
   const live = new LiveText();
-  live.hear("I scream now and");
-  assertEquals(live.hear("I scream now and then"), "I scream now and ");
-  assertEquals(live.hear("Ice cream now and then we"), "");
+  live.hear("I scream now and", 0);
+  assertEquals(live.hear("I scream now and then", 0), "I scream now and ");
+  assertEquals(live.hear("Ice cream now and then we", 0), "");
   assertEquals(live.finish("Ice cream now and then we go."), "then we go. ");
-  live.hear("one two three four");
-  live.hear("one two three four five");
+  live.hear("one two three four", 0);
+  live.hear("one two three four five", 0);
   // One word fewer than was typed.
   assertEquals(live.finish("Twelve three four five six."), "five six. ");
 });
@@ -66,9 +66,9 @@ Deno.test("live: a changed mind types nothing twice", () => {
 Deno.test("live: a piece worded differently in the end does not start over", () => {
   const live = new LiveText();
   const heard = "years. And so, my fellow Americans, ask not what your country can do for";
-  live.hear(heard);
-  live.hear(heard);
-  live.hear(`${heard} you`);
+  live.hear(heard, 0);
+  live.hear(heard, 0);
+  live.hear(`${heard} you`, 0);
   const whole = "And so my fellow Americans. Ask not what your country can do for you. Ask what";
   assertEquals(live.finish(whole), "you. Ask what ");
 });
@@ -76,19 +76,42 @@ Deno.test("live: a piece worded differently in the end does not start over", () 
 Deno.test("live: words typed from after a cut are not typed again with the next piece", () => {
   const live = new LiveText();
   const heard = "30 years. And so, my fellow Americans, ask not what your country";
-  live.hear(heard);
-  live.hear(heard);
+  live.hear(heard, 0);
+  live.hear(heard, 0);
   assertEquals(live.finish("30 years. And so, my fellow Americans."), "");
-  live.hear("Ask not what your country can do");
-  assertEquals(live.hear("Ask not what your country can do for you."), "country can do ");
+  live.hear("Ask not what your country can do", 0);
+  assertEquals(live.hear("Ask not what your country can do for you.", 0), "country can do ");
   assertEquals(live.finish("Ask not what your country can do for you."), "for you. ");
+});
+
+Deno.test("live: the last word is typed in a pause, and what follows goes on from it", () => {
+  const live = new LiveText();
+  assertEquals(live.hear("Hello there.", 2), "");
+  assertEquals(live.hear("Hello there.", 2.7), "Hello ");
+  assertEquals(live.hear("Hello there.", 3.4), "there. ");
+  assertEquals(live.hear("Hello there.", 4.1), "");
+  assertEquals(live.hear("Hello there, my friend.", 5), "");
+  assertEquals(live.hear("Hello there, my friend.", 5.7), "my ");
+  assertEquals(live.finish("Hello there, my friend."), "friend. ");
+});
+
+Deno.test("live: typing goes on when a typed word is heard differently for good", () => {
+  const live = new LiveText();
+  live.hear("Ergriff auch alles", 0);
+  assertEquals(live.hear("Ergriff auch alles", 0), "Ergriff auch ");
+  assertEquals(live.hear("Er griff auch alles an, was", 0), "");
+  assertEquals(live.hear("Er griff auch alles an, was ins", 0), "alles an, was ");
+  // Something else altogether is not trusted.
+  live.hear("Nur das hier und sonst nichts", 0);
+  assertEquals(live.hear("Nur das hier und sonst nichts", 0), "");
+  assertEquals(live.finish("Er griff auch alles an, was ins Wasser kam."), "ins Wasser kam. ");
 });
 
 Deno.test("live: writing without spaces goes by character", () => {
   assertEquals(words("今日は GPU です。").join("|"), "今|日|は|GPU |で|す|。");
   const live = new LiveText();
-  live.hear("今日は");
-  assertEquals(live.hear("今日は晴れ"), "今日は");
+  live.hear("今日は", 0);
+  assertEquals(live.hear("今日は晴れ", 0), "今日は");
   assertEquals(live.finish("今日は晴れです。"), "晴れです。");
 });
 
