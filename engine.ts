@@ -1,0 +1,163 @@
+/**
+ * The speech engine, transcribe.cpp (https://github.com/handy-computer/transcribe.cpp, MIT), called
+ * straight from its C API (`include/transcribe.h`, 0.6.0), so nothing has to be compiled. Only
+ * `worker.ts` loads it, in a process of its own: a crash in native code must not take PetPlay along.
+ *
+ * Struct offsets are for 64-bit targets. `openEngine` compares the struct sizes with the library's.
+ */
+
+import type { Device } from "./config.ts";
+
+const SYMBOLS = {
+  transcribe_version: { parameters: [], result: "pointer" },
+  transcribe_status_string: { parameters: ["i32"], result: "pointer" },
+  transcribe_abi_struct_size: { parameters: ["i32"], result: "usize" },
+  transcribe_device_count: { parameters: [], result: "i32" },
+  transcribe_device_get: { parameters: ["i32"], result: "pointer" },
+  transcribe_device_info_init: { parameters: ["buffer"], result: "void" },
+  transcribe_device_get_info: { parameters: ["pointer", "buffer"], result: "i32" },
+  transcribe_init_backends: { parameters: ["buffer"], result: "i32", nonblocking: true },
+  transcribe_model_load_params_init: { parameters: ["buffer"], result: "void" },
+  transcribe_model_load_file: {
+    parameters: ["buffer", "buffer", "buffer"],
+    result: "i32",
+    nonblocking: true,
+  },
+  transcribe_model_backend: { parameters: ["pointer"], result: "pointer" },
+  transcribe_session_params_init: { parameters: ["buffer"], result: "void" },
+  transcribe_session_init: { parameters: ["pointer", "buffer", "buffer"], result: "i32" },
+  transcribe_session_free: { parameters: ["pointer"], result: "void" },
+  transcribe_run_params_init: { parameters: ["buffer"], result: "void" },
+  transcribe_run: {
+    parameters: ["pointer", "buffer", "i32", "buffer"],
+    result: "i32",
+    nonblocking: true,
+  },
+  transcribe_full_text: { parameters: ["pointer"], result: "pointer" },
+  transcribe_detected_language: { parameters: ["pointer"], result: "pointer" },
+} as const satisfies Deno.ForeignLibraryInterface;
+
+const VERSION = "0.6.0";
+/** `transcribe_abi_struct`: the structs used here, and their sizes. */
+const MODEL_LOAD_PARAMS = { id: 0, size: 32 };
+const SESSION_PARAMS = { id: 1, size: 24 };
+const RUN_PARAMS = { id: 2, size: 112 };
+const DEVICE_INFO = { id: 13, size: 72 };
+const BACKEND_CPU = 1;
+const DEDICATED_GPU = 1;
+/** Beside the model itself: its working memory, and some left for the game. */
+const GPU_HEADROOM = 1.5 * 1024 ** 3;
+const OUTPUT_TRUNCATED = 18;
+const OUTPUT_REPETITION = 19;
+const INPUT_TOO_SHORT = 21;
+
+export type Transcript = { text: string; language: string };
+
+export type Engine = {
+  /** What it runs on, as the engine names it. */
+  readonly backend: string;
+  /** 16 kHz mono. `language` is a code such as `fi`; without one the model detects it. */
+  transcribe(pcm: Float32Array<ArrayBuffer>, language?: string): Promise<Transcript>;
+};
+
+function cString(text: string): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(`${text}\0`);
+}
+
+function readString(pointer: Deno.PointerValue): string {
+  return pointer === null ? "" : new Deno.UnsafePointerView(pointer).getCString();
+}
+
+export async function openEngine(options: {
+  /** The folder with the engine's libraries. */
+  libraryDir: string;
+  modelPath: string;
+  modelSize: number;
+  device: Device;
+  threads: number;
+}): Promise<Engine> {
+  const windows = Deno.build.os === "windows";
+  const file = windows ? "\\transcribe.dll" : "/libtranscribe.so";
+  const { symbols: c } = Deno.dlopen(options.libraryDir + file, SYMBOLS);
+
+  const version = readString(c.transcribe_version());
+  if (version !== VERSION) throw new Error(`speech engine is ${version}, expected ${VERSION}`);
+  for (const { id, size } of [MODEL_LOAD_PARAMS, SESSION_PARAMS, RUN_PARAMS, DEVICE_INFO]) {
+    const actual = Number(c.transcribe_abi_struct_size(id));
+    if (actual !== size) throw new Error(`speech engine struct ${id} is ${actual} bytes, not ${size}`);
+  }
+  const check = (status: number, what: string) => {
+    if (status !== 0) {
+      throw new Error(`${what}: ${readString(c.transcribe_status_string(status))} (${status})`);
+    }
+  };
+
+  check(await c.transcribe_init_backends(cString(options.libraryDir)), "starting the speech engine");
+
+  /** A dedicated graphics card, if the model should go there. */
+  const graphicsCard = (): Deno.PointerValue => {
+    if (options.device === "cpu") return null;
+    for (let i = 0; i < c.transcribe_device_count(); i++) {
+      const device = c.transcribe_device_get(i);
+      const info = new Uint8Array(DEVICE_INFO.size);
+      c.transcribe_device_info_init(info);
+      if (c.transcribe_device_get_info(device, info) !== 0) continue;
+      const view = new DataView(info.buffer);
+      if (view.getInt32(56, true) !== DEDICATED_GPU) continue;
+      const free = Number(view.getBigUint64(48, true));
+      if (options.device === "gpu" || free > options.modelSize + GPU_HEADROOM) return device;
+    }
+    return null;
+  };
+  const loadOn = async (device: Deno.PointerValue) => {
+    const params = new Uint8Array(MODEL_LOAD_PARAMS.size);
+    c.transcribe_model_load_params_init(params);
+    const view = new DataView(params.buffer);
+    if (device) view.setBigUint64(16, BigInt(Deno.UnsafePointer.value(device)), true);
+    else view.setInt32(8, BACKEND_CPU, true);
+    const out = new BigUint64Array(1);
+    const status = await c.transcribe_model_load_file(cString(options.modelPath), params, out);
+    return { status, model: Deno.UnsafePointer.create(out[0]) };
+  };
+  const card = graphicsCard();
+  let loaded = await loadOn(card);
+  if (loaded.status !== 0 && card) loaded = await loadOn(null);
+  check(loaded.status, "loading the speech model");
+  const { model } = loaded;
+
+  const session = new Uint8Array(SESSION_PARAMS.size);
+  c.transcribe_session_params_init(session);
+  new DataView(session.buffer).setInt32(8, options.threads, true);
+
+  return {
+    backend: readString(c.transcribe_model_backend(model)),
+    async transcribe(pcm, language) {
+      const slot = new BigUint64Array(1);
+      check(c.transcribe_session_init(model, session, slot), "starting to transcribe");
+      const active = Deno.UnsafePointer.create(slot[0]);
+      try {
+        const run = new Uint8Array(RUN_PARAMS.size);
+        c.transcribe_run_params_init(run);
+        const code = language ? cString(language) : null;
+        if (code) {
+          const address = Deno.UnsafePointer.value(Deno.UnsafePointer.of(code));
+          new DataView(run.buffer).setBigUint64(32, BigInt(address), true);
+        }
+        const status = await c.transcribe_run(active, pcm, pcm.length, run);
+        // Read after the call, which keeps the string `run` points at alive until then.
+        const used = code?.length ?? 0;
+        if (status === INPUT_TOO_SHORT) return { text: "", language: "" };
+        // Both still leave the text so far.
+        if (status !== OUTPUT_TRUNCATED && status !== OUTPUT_REPETITION) {
+          check(status, used ? `transcribing (${language})` : "transcribing");
+        }
+        return {
+          text: readString(c.transcribe_full_text(active)).trim(),
+          language: readString(c.transcribe_detected_language(active)),
+        };
+      } finally {
+        c.transcribe_session_free(active);
+      }
+    },
+  };
+}
