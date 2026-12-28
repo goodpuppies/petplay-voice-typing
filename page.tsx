@@ -38,7 +38,8 @@ function step<T>(list: readonly T[], current: T, by: number): T {
 }
 
 /** No redraw for less than a percent of a download. */
-const shown = (s: VoiceStatus) => JSON.stringify({ ...s, progress: Math.floor((s.progress ?? 0) * 100) });
+const shown = (s: VoiceStatus) =>
+  JSON.stringify({ ...s, progress: Math.floor((s.progress ?? 0) * 100) });
 
 export default function VoiceTypingPage(
   { showGuides, active }: { showGuides: boolean; active: boolean },
@@ -134,6 +135,13 @@ export default function VoiceTypingPage(
       </SettingCell>
       <ToggleSetting
         row={4}
+        title="Type while you talk"
+        hint="On the GPU. Off: everything at once when you stop"
+        value={config.live}
+        onChange={(live) => update({ live })}
+      />
+      <ToggleSetting
+        row={5}
         title="Mute in VRChat"
         hint="So the room does not hear you dictate"
         value={config.muteVrchat}

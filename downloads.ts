@@ -12,7 +12,10 @@ const RETRY_MS = 3_000;
 const root = () => join(dataDir(), "voice-typing");
 const exists = (path: string) => Deno.stat(path).then(() => true, () => false);
 
-async function hashFile(path: string, algorithm: "sha256" | "sha512"): Promise<ReturnType<typeof createHash>> {
+async function hashFile(
+  path: string,
+  algorithm: "sha256" | "sha512",
+): Promise<ReturnType<typeof createHash>> {
   const hash = createHash(algorithm);
   const file = await Deno.open(path);
   for await (const chunk of file.readable) hash.update(chunk);

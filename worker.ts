@@ -2,8 +2,9 @@
  * The process that listens and transcribes, started by `actor.ts`. It loads the model at once and
  * can record meanwhile. Ending it frees the model's memory.
  */
-import { isSilent, level, Recording } from "./audio.ts";
+import { isSilent, level, RATE, Recording } from "./audio.ts";
 import { type Engine, openEngine } from "./engine.ts";
+import { LiveText } from "./live.ts";
 import { type Microphone, openMicrophone, playFile } from "./microphone.ts";
 import { type FromWorker, LINE_MARK, type ToWorker, type WorkerOptions } from "./protocol.ts";
 
@@ -23,13 +24,23 @@ engine.then(
   (error) => send({ is: "error", message: messageOf(error), fatal: true }),
 );
 
+/** Between two listens to the same piece: at least this, and most of the time leaves the GPU free. */
+const LIVE_PAUSE_MS = 600;
+const LIVE_PAUSE_PER_PASS = 2;
+/** Less than this is only guessed at. */
+const LIVE_LEAST = RATE;
+
 type Session = {
   recording: Recording;
   microphone: Promise<Microphone>;
   language: string | undefined;
-  /** Pieces in order, and the text of those done. */
-  transcribing: Promise<string[]>;
+  /** Pieces in order. */
+  transcribing: Promise<void>;
+  live: LiveText;
+  /** Words kept until the end, unless they are wanted at once. */
+  kept: string[] | null;
   heard: boolean;
+  stopping: boolean;
 };
 let session: Session | null = null;
 
@@ -37,12 +48,39 @@ function transcribe(to: Session, pcm: Float32Array<ArrayBuffer>): void {
   // The model makes words up when there are none.
   if (isSilent(pcm)) return;
   to.heard = true;
-  to.transcribing = to.transcribing.then(async (texts) => {
+  to.transcribing = to.transcribing.then(async () => {
     const { text } = await (await engine).transcribe(pcm, to.language);
-    return text === "" ? texts : [...texts, text];
+    sendWords(to, to.live.finish(text));
   });
   // Reported when the recording ends.
   to.transcribing.catch(() => {});
+}
+
+function sendWords(from: Session, text: string): void {
+  if (text === "") return;
+  if (from.kept) from.kept.push(text);
+  else send({ is: "words", text });
+}
+
+/** Listens again and again to the piece being spoken. Only a graphics card is fast enough. */
+async function listenLive(to: Session): Promise<void> {
+  if ((await engine).backend.toLowerCase() === "cpu") return;
+  let pause = LIVE_PAUSE_MS;
+  while (session === to) {
+    await new Promise((resolve) => setTimeout(resolve, pause));
+    // A finished piece goes first, and starts the text anew.
+    await to.transcribing;
+    if (session !== to || to.stopping) return;
+    const pcm = to.recording.pending;
+    if (pcm.length < LIVE_LEAST || isSilent(pcm)) continue;
+    const started = performance.now();
+    to.transcribing = to.transcribing.then(async () => {
+      const { text } = await (await engine).transcribe(pcm, to.language);
+      sendWords(to, to.live.hear(text));
+    });
+    await to.transcribing;
+    pause = Math.max(LIVE_PAUSE_MS, (performance.now() - started) * LIVE_PAUSE_PER_PASS);
+  }
 }
 
 function start(message: Extract<ToWorker, { do: "start" }>): void {
@@ -52,13 +90,17 @@ function start(message: Extract<ToWorker, { do: "start" }>): void {
     recording: new Recording(8, 14),
     microphone: null!,
     language: message.language ?? undefined,
-    transcribing: Promise.resolve([]),
+    transcribing: Promise.resolve(),
+    live: new LiveText(),
+    kept: message.live ? null : [],
     heard: false,
+    stopping: false,
   };
   void engine.then(({ backend }) => {
     if (backend.toLowerCase() === "cpu") return;
-    mine.recording.shortest = 20;
-    mine.recording.longest = 35;
+    // Not much longer: when the language changes in a piece, the model may skip what came before.
+    mine.recording.shortest = 12;
+    mine.recording.longest = 20;
   }).catch(() => {});
   const onSound = (pcm: Float32Array) => {
     if (session !== mine) return;
@@ -75,18 +117,22 @@ function start(message: Extract<ToWorker, { do: "start" }>): void {
     ? playFile(message.input, onSound)
     : openMicrophone(onSound, fail);
   mine.microphone.catch(fail);
+  // Its errors are reported when the recording ends.
+  if (message.live) void listenLive(mine).catch(() => {});
 }
 
 async function stop(): Promise<void> {
   const ending = session;
-  if (!ending) return;
+  if (!ending || ending.stopping) return;
+  ending.stopping = true;
   try {
     // The last sound still arrives while it stops.
     await (await ending.microphone).stop();
     session = null;
     transcribe(ending, ending.recording.finish());
-    const text = (await ending.transcribing).join(" ");
-    send({ is: "text", text, silent: !ending.heard });
+    await ending.transcribing;
+    if (ending.kept?.length) send({ is: "words", text: ending.kept.join("") });
+    send({ is: "done", silent: !ending.heard });
   } catch (error) {
     session = null;
     send({ is: "error", message: messageOf(error), fatal: false });

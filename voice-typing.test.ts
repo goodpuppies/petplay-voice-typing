@@ -2,6 +2,7 @@ import { assert, assertEquals } from "@std/assert";
 import { isSilent, level, quietestPoint, RATE, Recording } from "./audio.ts";
 import { DEFAULT_CONFIG, sanitizeConfig } from "./config.ts";
 import { tarFiles } from "./downloads.ts";
+import { LiveText, words } from "./live.ts";
 import { enginePackage } from "./models.ts";
 
 /** Noise as loud as speech, with silence between `from` and `to` seconds. */
@@ -27,6 +28,70 @@ Deno.test("a long recording is cut in a pause, and nothing is lost", () => {
   assertEquals(pieces[0]!.length + pieces[1]!.length, whole.length);
 });
 
+Deno.test("live: only words two passes agree on, never the newest, and each one once", () => {
+  // As Qwen3 ASR heard it.
+  const live = new LiveText();
+  const typed = [
+    "However, due to",
+    "However, due to the slow communication.",
+    "However, due to the slow communication channels, staff.",
+    "However, due to the slow communication channels, styles in the West.",
+    "However, due to the slow communication channels, styles in the West could lag behind.",
+  ].map((heard) => live.hear(heard));
+  assertEquals(typed, [
+    "",
+    "However, due to ",
+    "the slow ",
+    "communication channels, ",
+    "styles in the ",
+  ]);
+  const whole = "However, due to the slow communication channels, styles in the West could lag.";
+  assertEquals(live.finish(whole), "West could lag. ");
+  // The next piece starts anew.
+  assertEquals(live.finish("Hello."), "Hello. ");
+});
+
+Deno.test("live: a changed mind types nothing twice", () => {
+  const live = new LiveText();
+  live.hear("I scream now and");
+  assertEquals(live.hear("I scream now and then"), "I scream now and ");
+  assertEquals(live.hear("Ice cream now and then we"), "");
+  assertEquals(live.finish("Ice cream now and then we go."), "then we go. ");
+  live.hear("one two three four");
+  live.hear("one two three four five");
+  // One word fewer than was typed.
+  assertEquals(live.finish("Twelve three four five six."), "five six. ");
+});
+
+Deno.test("live: a piece worded differently in the end does not start over", () => {
+  const live = new LiveText();
+  const heard = "years. And so, my fellow Americans, ask not what your country can do for";
+  live.hear(heard);
+  live.hear(heard);
+  live.hear(`${heard} you`);
+  const whole = "And so my fellow Americans. Ask not what your country can do for you. Ask what";
+  assertEquals(live.finish(whole), "you. Ask what ");
+});
+
+Deno.test("live: words typed from after a cut are not typed again with the next piece", () => {
+  const live = new LiveText();
+  const heard = "30 years. And so, my fellow Americans, ask not what your country";
+  live.hear(heard);
+  live.hear(heard);
+  assertEquals(live.finish("30 years. And so, my fellow Americans."), "");
+  live.hear("Ask not what your country can do");
+  assertEquals(live.hear("Ask not what your country can do for you."), "country can do ");
+  assertEquals(live.finish("Ask not what your country can do for you."), "for you. ");
+});
+
+Deno.test("live: writing without spaces goes by character", () => {
+  assertEquals(words("今日は GPU です。").join("|"), "今|日|は|GPU |で|す|。");
+  const live = new LiveText();
+  live.hear("今日は");
+  assertEquals(live.hear("今日は晴れ"), "今日は");
+  assertEquals(live.finish("今日は晴れです。"), "晴れです。");
+});
+
 Deno.test("silence is told from speech", () => {
   assert(isSilent(new Float32Array(RATE)));
   assert(!isSilent(speech(2, 0, 1.5)));
@@ -38,7 +103,13 @@ Deno.test("silence is told from speech", () => {
 Deno.test("settings from a file are checked", () => {
   assertEquals(sanitizeConfig(null), DEFAULT_CONFIG);
   assertEquals(sanitizeConfig({ model: "gone", language: "xx", device: 3 }), DEFAULT_CONFIG);
-  const mine = { model: "parakeet-ultra", language: "fi", device: "cpu", muteVrchat: false };
+  const mine = {
+    model: "parakeet-ultra",
+    language: "fi",
+    device: "cpu",
+    live: false,
+    muteVrchat: false,
+  };
   assertEquals(sanitizeConfig(mine), mine as typeof DEFAULT_CONFIG);
   // Cantonese is one of Qwen's.
   assertEquals(sanitizeConfig({ ...mine, language: "yue" }).language, null);

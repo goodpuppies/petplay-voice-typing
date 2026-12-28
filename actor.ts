@@ -142,11 +142,13 @@ function heard(message: FromWorker): void {
     case "level":
       if (state.phase === "recording") button({ fill: message.level });
       return;
-    case "text":
+    case "words":
+      type(message.text);
+      return;
+    case "done":
       finish();
       show("idle");
-      if (message.text !== "") void type(message.text);
-      else if (message.silent) problem("heard nothing. Is the right microphone your default?");
+      if (message.silent) problem("heard nothing. Is the right microphone your default?");
       return;
     case "error":
       if (message.fatal) stopWorker();
@@ -157,10 +159,13 @@ function heard(message: FromWorker): void {
   }
 }
 
-async function type(text: string): Promise<void> {
-  // The space lets the next dictation follow on.
-  if (await typeText(`${text} `)) return;
-  problem("there is no keyboard to type with");
+/** One after another: pieces of a sentence must not pass each other. */
+let typing: Promise<void> = Promise.resolve();
+
+function type(text: string): void {
+  typing = typing.then(async () => {
+    if (!await typeText(text)) problem("there is no keyboard to type with");
+  }).catch((error) => problem(messageOf(error)));
 }
 
 // Recording.
@@ -178,7 +183,7 @@ async function begin(input?: string): Promise<void> {
   if (!worker) {
     if (!await prepare()) return;
   }
-  worker!.send({ do: "start", language: state.config.language, input });
+  worker!.send({ do: "start", language: state.config.language, live: state.config.live, input });
   show("recording");
   limit = setTimeout(end, LONGEST_MS);
   // A recording from a file says nothing aloud.

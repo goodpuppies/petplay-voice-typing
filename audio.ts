@@ -60,6 +60,11 @@ export class Recording {
     return joined.slice(0, cut);
   }
 
+  /** What the next piece has so far. */
+  get pending(): Float32Array<ArrayBuffer> {
+    return this.#pending;
+  }
+
   /** What is left. */
   finish(): Float32Array<ArrayBuffer> {
     const rest = this.#pending.slice();

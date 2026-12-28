@@ -5,7 +5,9 @@
 import { encodeOscMessage } from "@petplay/classes/oscQuery/osc.ts";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 
-type Link = { osc: { connected: boolean; targetHttpPort: number | null; targetOscPort: number } | null };
+type Link = {
+  osc: { connected: boolean; targetHttpPort: number | null; targetOscPort: number } | null;
+};
 type Ports = { http: number; osc: number };
 
 const HOST = "127.0.0.1";

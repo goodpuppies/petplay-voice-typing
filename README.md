@@ -6,6 +6,9 @@ keyboard and types what you say, wherever the keyboard types.
 It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
 
 - **Tap** the microphone, talk, and tap again. Or **hold** it while you talk.
+- On a graphics card the words appear while you talk, two or three seconds behind. A word is typed
+  once it is certain, as nothing typed is taken back. On a processor they come some sentences at a
+  time. This can be turned off, and then everything is typed when you stop.
 - Nothing presses Enter for you.
 - Everything runs on this PC. Nothing you say leaves it.
 - The first press downloads the speech engine (23 MB) and the model (2.2 GB), then you press again.
@@ -13,7 +16,7 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
 - In VRChat you are muted while you dictate, if the VRChat mod is on.
 - The microphone is the system's default one.
 
-Its settings page has the model, the language, what it runs on and the muting.
+Its settings page has the model, the language, what it runs on, typing while you talk and the muting.
 
 ## Models
 
@@ -34,6 +37,7 @@ card and 7.5 s on an 8-core processor. The model leaves memory after five minute
 | `mod.ts` | adds the button and the settings page |
 | `actor.ts` | the button's presses, downloads, muting, and typing the text |
 | `worker.ts` | a process of its own that records and transcribes, so a crash there stays there |
+| `live.ts` | which words are certain while you still talk |
 | `microphone.ts` | `pw-record` (or `parec`, `arecord`) on Linux, winmm on Windows |
 | `engine.ts` | [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) through its C API |
 | `models.ts`, `downloads.ts` | what is downloaded, pinned by hash |

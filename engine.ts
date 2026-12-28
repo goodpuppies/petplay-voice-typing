@@ -84,7 +84,9 @@ export async function openEngine(options: {
   if (version !== VERSION) throw new Error(`speech engine is ${version}, expected ${VERSION}`);
   for (const { id, size } of [MODEL_LOAD_PARAMS, SESSION_PARAMS, RUN_PARAMS, DEVICE_INFO]) {
     const actual = Number(c.transcribe_abi_struct_size(id));
-    if (actual !== size) throw new Error(`speech engine struct ${id} is ${actual} bytes, not ${size}`);
+    if (actual !== size) {
+      throw new Error(`speech engine struct ${id} is ${actual} bytes, not ${size}`);
+    }
   }
   const check = (status: number, what: string) => {
     if (status !== 0) {
@@ -92,7 +94,10 @@ export async function openEngine(options: {
     }
   };
 
-  check(await c.transcribe_init_backends(cString(options.libraryDir)), "starting the speech engine");
+  check(
+    await c.transcribe_init_backends(cString(options.libraryDir)),
+    "starting the speech engine",
+  );
 
   /** A dedicated graphics card, if the model should go there. */
   const graphicsCard = (): Deno.PointerValue => {

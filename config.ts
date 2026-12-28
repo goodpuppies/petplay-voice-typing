@@ -10,6 +10,8 @@ export type VoiceConfig = {
   /** A code such as `fi`, or null to let the model detect it. */
   language: string | null;
   device: Device;
+  /** Type while you still talk (on a graphics card). */
+  live: boolean;
   /** Mute yourself in VRChat while dictating. */
   muteVrchat: boolean;
 };
@@ -18,18 +20,19 @@ export const DEFAULT_CONFIG: VoiceConfig = {
   model: DEFAULT_MODEL_ID,
   language: null,
   device: "auto",
+  live: true,
   muteVrchat: true,
 };
 
 export function sanitizeConfig(value: unknown): VoiceConfig {
   const v = (value ?? {}) as Partial<VoiceConfig>;
-  const model = MODELS.find((m) => m.id === v.model) ?? MODELS.find((m) =>
-    m.id === DEFAULT_CONFIG.model
-  )!;
+  const model = MODELS.find((m) => m.id === v.model) ??
+    MODELS.find((m) => m.id === DEFAULT_CONFIG.model)!;
   return {
     model: model.id,
     language: model.languages.includes(v.language ?? "") ? v.language! : null,
     device: v.device === "gpu" || v.device === "cpu" ? v.device : "auto",
+    live: v.live !== false,
     muteVrchat: v.muteVrchat !== false,
   };
 }
