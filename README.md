@@ -62,3 +62,8 @@ deno task look up --mods=voice-typing --fresh
 
 To try it without a microphone, send `DICTATEFILE {path}` to the `voice_typing` actor with a 16 kHz
 mono WAV file, then `STOPDICTATION`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The speech engine and the models are downloaded from their own projects and
+have their own licenses.
