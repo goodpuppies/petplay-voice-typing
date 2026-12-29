@@ -14,6 +14,8 @@ export type VoiceConfig = {
   live: boolean;
   /** Saying "press enter" or "enter press" presses Enter instead of being typed. */
   enterPress: boolean;
+  /** Type without capitals, commas, apostrophes and periods. */
+  lowercase: boolean;
   /** Mute yourself in VRChat while dictating. */
   muteVrchat: boolean;
 };
@@ -24,6 +26,7 @@ export const DEFAULT_CONFIG: VoiceConfig = {
   device: "auto",
   live: true,
   enterPress: false,
+  lowercase: false,
   muteVrchat: true,
 };
 
@@ -37,6 +40,7 @@ export function sanitizeConfig(value: unknown): VoiceConfig {
     device: v.device === "gpu" || v.device === "cpu" ? v.device : "auto",
     live: v.live !== false,
     enterPress: v.enterPress === true,
+    lowercase: v.lowercase === true,
     muteVrchat: v.muteVrchat !== false,
   };
 }

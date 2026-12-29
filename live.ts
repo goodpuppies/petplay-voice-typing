@@ -52,6 +52,33 @@ const PAUSE_MARK = /[.,;:!?…。、，！？]\s*$/u;
 /** What is left dangling when a sentence ends with that. */
 const BEFORE_ENTER = /[\s,;:–—-]+$/u;
 
+/** A comma, but not in a number such as 3,000. */
+const COMMA = /(?<!\p{N})[,،、，]|[,،、，](?!\p{N})/gu;
+const APOSTROPHE = /['’‘ʼ＇]/gu;
+/** What ends a sentence, but not the point in 3.5 or in petplay.fi. */
+const PERIOD = /[.…。।۔]+(?![\p{L}\p{N}.])/gu;
+
+/** The `word` as people write in a chat: no capitals, commas, apostrophes or periods. */
+function casual(word: string, language: string): string {
+  // Writing without spaces has nothing else to tell its sentences apart.
+  if (/^[、。，]$/u.test(word)) return " ";
+  const out = word
+    .replace(COMMA, (_, at: number) => /^[\p{L}\p{N}]/u.test(word.slice(at + 1)) ? " " : "")
+    .replace(APOSTROPHE, "")
+    .replace(PERIOD, "")
+    .toLocaleLowerCase(language);
+  return out.trim() === "" ? "" : out;
+}
+
+export type LiveTextOptions = {
+  /** "Press enter" and "enter press" press Enter. */
+  enterPress?: boolean;
+  /** No capitals, commas, apostrophes or periods. */
+  lowercase?: boolean;
+  /** Whose small letters: Turkish has its own. */
+  language?: string;
+};
+
 type Enter = { at: number; length: number };
 
 /** Where Enter is asked for in `list`, from `from` on, if it `counts` there. */
@@ -75,7 +102,7 @@ function findEnter(
 export type Change = { text: string; over: string; enter?: boolean };
 
 export class LiveText {
-  /** The words of the piece as they stand. */
+  /** The words of the piece as the model wrote them. {@link #written} is what stands there. */
   #typed: string[] = [];
   /** How many of them came before Enter was last pressed, and can never change again. */
   #sent = 0;
@@ -86,7 +113,13 @@ export class LiveText {
   /** The plain words of the last passes. */
   #passes: string[][] = [];
 
-  constructor(private readonly enterPress = false) {}
+  constructor(private readonly options: LiveTextOptions = {}) {}
+
+  /** `list` as it is typed. */
+  #written(list: string[]): string {
+    const { lowercase, language = "en" } = this.options;
+    return (lowercase ? list.map((word) => casual(word, language)) : list).join("");
+  }
 
   /** Takes what the model hears so far, in the piece's first `seconds`. */
   hear(text: string, seconds: number): Change[] {
@@ -177,21 +210,21 @@ export class LiveText {
 
   /** Enter counts at the end, and before a pause. */
   #enterIn(typed: string[]): Enter | null {
-    if (!this.enterPress) return null;
+    if (!this.options.enterPress) return null;
     return findEnter(typed, this.#sent, (end) =>
       end === typed.length || !this.#growing && PAUSE_MARK.test(typed[end - 1]!));
   }
 
   #become(typed: string[]): Change[] {
     const changes: Change[] = [];
-    let over = this.#typed.slice(this.#sent).join("");
+    let over = this.#written(this.#typed.slice(this.#sent));
     for (let enter = this.#enterIn(typed); enter; enter = this.#enterIn(typed)) {
-      const text = typed.slice(this.#sent, enter.at).join("").replace(BEFORE_ENTER, "");
+      const text = this.#written(typed.slice(this.#sent, enter.at)).replace(BEFORE_ENTER, "");
       changes.push({ text, over, enter: true });
       over = "";
       this.#sent = enter.at + enter.length;
     }
-    const text = typed.slice(this.#sent).join("");
+    const text = this.#written(typed.slice(this.#sent));
     if (text !== over) changes.push({ text, over });
     this.#typed = typed;
     return changes;

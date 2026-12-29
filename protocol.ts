@@ -3,7 +3,14 @@ import type { Device } from "./config.ts";
 
 export type ToWorker =
   /** `input`: a WAV file to hear instead of the microphone. */
-  | { do: "start"; language: string | null; live: boolean; enterPress: boolean; input?: string }
+  | {
+    do: "start";
+    language: string | null;
+    live: boolean;
+    enterPress: boolean;
+    lowercase: boolean;
+    input?: string;
+  }
   | { do: "stop" };
 
 export type FromWorker =

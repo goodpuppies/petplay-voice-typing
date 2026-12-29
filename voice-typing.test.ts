@@ -30,8 +30,8 @@ Deno.test("a long recording is cut in a pause, and nothing is lost", () => {
 });
 
 /** What stands on the screen after each step. */
-function screen(enterPress = false) {
-  const live = new LiveText(enterPress);
+function screen(enterPress = false, lowercase = false, language?: string) {
+  const live = new LiveText({ enterPress, lowercase, language });
   let text = "";
   let seconds = 0;
   const apply = (changes: Change[]) => {
@@ -190,6 +190,29 @@ Deno.test("live: what is meant twice stays twice", () => {
   }
 });
 
+Deno.test("lowercase mode: no capitals, commas, apostrophes or periods", () => {
+  const { hear, cut, finish } = screen(true, true);
+  assertEquals(hear("Well, I'm"), "well im");
+  assertEquals(hear("Well, I’m at PetPlay.fi. It's"), "well im at petplay.fi its");
+  assertEquals(
+    cut("Well, I’m at PetPlay.fi. It's 3.5, or 3,000.", "It's 3.5, or 3,000."),
+    "well im at petplay.fi its 3.5 or 3,000",
+  );
+  hear("It's 3.5, or 3,000. Press enter.");
+  assertEquals(
+    hear("It's 3.5, or 3,000. Press enter."),
+    "well im at petplay.fi its 3.5 or 3,000⏎",
+  );
+  assertEquals(
+    finish("It's 3.5, or 3,000. Press enter. Really? Wait... \"Yes.\" Oh, no!"),
+    "well im at petplay.fi its 3.5 or 3,000⏎really? wait \"yes\" oh no! ",
+  );
+  // Heard whole, a pause still shows by the period that is not typed.
+  assertEquals(screen(true, true).finish("Hello, you. Press enter. Bye."), "hello you⏎bye ");
+  assertEquals(screen(false, true).finish("今日は、晴れです。明日も。"), "今日は 晴れです 明日も ");
+  assertEquals(screen(false, true, "tr").finish("Işık, İyi."), "ışık iyi ");
+});
+
 Deno.test("live: writing without spaces goes by character", () => {
   assertEquals(words("今日は GPU です。").join("|"), "今|日|は|GPU |で|す|。");
   const { hear, finish } = screen();
@@ -237,6 +260,7 @@ Deno.test("settings from a file are checked", () => {
     device: "cpu",
     live: false,
     enterPress: true,
+    lowercase: true,
     muteVrchat: false,
   };
   assertEquals(sanitizeConfig(mine), mine as typeof DEFAULT_CONFIG);

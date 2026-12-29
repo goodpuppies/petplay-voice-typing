@@ -108,7 +108,11 @@ function start(message: Extract<ToWorker, { do: "start" }>): void {
     microphone: null!,
     language: message.language ?? undefined,
     transcribing: Promise.resolve(),
-    live: new LiveText(message.enterPress),
+    live: new LiveText({
+      enterPress: message.enterPress,
+      lowercase: message.lowercase,
+      language: message.language ?? undefined,
+    }),
     growing: false,
     kept: message.live ? null : [],
     heard: false,

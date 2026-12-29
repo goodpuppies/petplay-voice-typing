@@ -15,6 +15,9 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
 - Nothing presses Enter for you, unless you turn on **Press Enter by voice** in the settings: then
   saying "press enter" or "enter press" and pausing does, and it is not typed. When you go on
   talking, as in "press enter to continue", it is text like any other.
+- **Lowercase mode** in the settings types everything in lowercase, without commas, apostrophes and
+  the periods that end sentences: "i dont know its 3.5 meters". Question marks and exclamation marks
+  stay, and so do the points and commas inside numbers and web addresses.
 - Everything runs on this PC. Nothing you say leaves it.
 - The first press downloads the speech engine (23 MB) and the model (2.2 GB), then you press again.
   A copy of the model that T3 Code, Handy or the Hugging Face cache has is used instead.
@@ -22,7 +25,8 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
   listening, and types what you said until then.
 - The microphone is the system's default one.
 
-Its settings page has the model, the language, what it runs on, typing while you talk, pressing Enter by voice and the muting.
+Its settings page has the model, the language, what it runs on, typing while you talk, pressing Enter by
+voice, lowercase mode and the muting.
 
 ## Models
 

@@ -192,8 +192,8 @@ async function begin(input?: string): Promise<void> {
   if (!worker) {
     if (!await prepare()) return;
   }
-  const { language, live, enterPress } = state.config;
-  worker!.send({ do: "start", language, live, enterPress, input });
+  const { language, live, enterPress, lowercase } = state.config;
+  worker!.send({ do: "start", language, live, enterPress, lowercase, input });
   show("recording");
   startedAt = performance.now();
   limit = setTimeout(end, LONGEST_MS);

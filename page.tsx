@@ -135,10 +135,20 @@ export default function VoiceTypingPage(
       </SettingCell>
       <ToggleSetting
         row={4}
+        span={1}
         title="Type while you talk"
-        hint="On the GPU. Off: everything at once when you stop"
+        hint="On the GPU only"
         value={config.live}
         onChange={(live) => update({ live })}
+      />
+      <ToggleSetting
+        row={4}
+        col={1}
+        span={1}
+        title="Lowercase mode"
+        hint="No commas, apostrophes or periods"
+        value={config.lowercase}
+        onChange={(lowercase) => update({ lowercase })}
       />
       <ToggleSetting
         row={5}
