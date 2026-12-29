@@ -22,6 +22,8 @@ const log = getPetplayLogger(["voiceTyping"]);
 
 /** Held longer than this, the button works as push to talk. */
 const HOLD_MS = 500;
+/** Ended sooner than this without a word, it was pressed by mistake: nothing to tell about. */
+const MISTAKE_MS = 1_500;
 const LONGEST_MS = 5 * 60_000;
 /** The model holds gigabytes, so it leaves when it has not been used for this long. */
 const UNLOAD_MS = 5 * 60_000;
@@ -64,7 +66,8 @@ function show(phase: VoiceStatus["phase"]): void {
 }
 
 function problem(message: string): void {
-  log.warning("voice typing: {message}", { message });
+  // Not a warning: Toaster shows those too, and this has its own message.
+  log.info("voice typing: {message}", { message });
   state.problem = message;
   show("idle");
   void showHudMessage({ kind: "warning", text: `Voice typing: ${message}` });
@@ -148,7 +151,7 @@ function heard(message: FromWorker): void {
     case "done":
       finish();
       show("idle");
-      if (message.silent) problem("heard nothing. Is the right microphone your default?");
+      if (message.silent && listenedMs >= MISTAKE_MS) problem("heard nothing. Is the right microphone your default?");
       return;
     case "error":
       if (message.fatal) stopWorker();
@@ -173,6 +176,8 @@ function type(text: string, over: string, enter: boolean): void {
 // Recording.
 
 let pressedAt = 0;
+let startedAt = 0;
+let listenedMs = 0;
 let limit: ReturnType<typeof setTimeout> | undefined;
 /** The way back from muting, in order: a short dictation can end before VRChat has muted. */
 let unmute: Promise<(() => Promise<void>) | null> = Promise.resolve(null);
@@ -190,6 +195,7 @@ async function begin(input?: string): Promise<void> {
   const { language, live, enterPress } = state.config;
   worker!.send({ do: "start", language, live, enterPress, input });
   show("recording");
+  startedAt = performance.now();
   limit = setTimeout(end, LONGEST_MS);
   // A recording from a file says nothing aloud.
   if (state.config.muteVrchat && input == null) {
@@ -206,6 +212,7 @@ async function begin(input?: string): Promise<void> {
 function end(): void {
   if (state.phase !== "recording") return;
   show("working");
+  listenedMs = performance.now() - startedAt;
   listening?.abort();
   clearTimeout(limit);
   worker?.send({ do: "stop" });
