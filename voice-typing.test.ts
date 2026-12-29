@@ -32,6 +32,7 @@ Deno.test("a long recording is cut in a pause, and nothing is lost", () => {
 function screen(enterPress = false) {
   const live = new LiveText(enterPress);
   let text = "";
+  let seconds = 0;
   const apply = (changes: Change[]) => {
     for (const { text: words, over, enter } of changes) {
       assert(text.endsWith(over), `"${text}" does not end with "${over}"`);
@@ -41,7 +42,8 @@ function screen(enterPress = false) {
     return text;
   };
   return {
-    hear: (heard: string) => apply(live.hear(heard)),
+    /** `after`: how much longer the recording is than the last time, in seconds. */
+    hear: (heard: string, after = 1) => apply(live.hear(heard, seconds += after)),
     finish: (heard: string, last = true) => apply(live.finish(heard, last)),
   };
 }
@@ -92,9 +94,10 @@ Deno.test("live: words from after a cut belong to the next piece", () => {
 Deno.test("live: \"enter press\" presses Enter once, and is not typed", () => {
   const { hear, finish } = screen(true);
   assertEquals(hear("See you there, enter."), "See you there, enter");
-  // The first time it may still become something else.
+  // There may be more to come.
   assertEquals(hear("See you there. Enter press."), "See you there. ");
-  assertEquals(hear("See you there. Enter press."), "See you there.⏎");
+  assertEquals(hear("See you there. Enter press.", 0.4), "See you there. ");
+  assertEquals(hear("See you there. Enter press.", 0.4), "See you there.⏎");
   assertEquals(hear("See you there. Enter, press."), "See you there.⏎");
   // Hearing the start differently changes nothing that was sent, nor does a slip.
   assertEquals(hear("See you their enter press and bring"), "See you there.⏎and bring");
@@ -102,6 +105,19 @@ Deno.test("live: \"enter press\" presses Enter once, and is not typed", () => {
   assertEquals(finish("See you there. Enter press.", false), "See you there.⏎and bring");
   hear("And bring cake enter press");
   assertEquals(finish("And bring cake. Enter-press."), "See you there.⏎And bring cake.⏎");
+});
+
+Deno.test("\"press enter\" is text when you go on talking", () => {
+  const { hear, finish } = screen(true);
+  assertEquals(hear("Then press enter", 0.4), "Then ");
+  assertEquals(hear("Then press enter to", 0.4), "Then press enter to");
+  assertEquals(hear("Then press enter to continue.", 0.4), "Then press enter to continue");
+  assertEquals(finish("Then press enter to continue."), "Then press enter to continue. ");
+  // Heard whole, as on a processor.
+  assertEquals(
+    screen(true).finish("Then press enter to go on. Bye. Press enter, hello, press enter now."),
+    "Then press enter to go on. Bye.⏎hello, press enter now. ",
+  );
 });
 
 Deno.test("live: Enter pressed after a cut is not pressed again in the next piece", () => {

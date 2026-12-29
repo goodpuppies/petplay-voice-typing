@@ -82,7 +82,7 @@ async function listenLive(to: Session): Promise<void> {
     const started = performance.now();
     to.transcribing = to.transcribing.then(async () => {
       const { text } = await (await engine).transcribe(pcm, to.language);
-      sendWords(to, to.live.hear(text));
+      sendWords(to, to.live.hear(text, pcm.length / RATE));
     });
     await to.transcribing;
     pause = Math.max(LIVE_PAUSE_MS, (performance.now() - started) * LIVE_PAUSE_PER_PASS);

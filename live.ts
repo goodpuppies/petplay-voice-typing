@@ -36,17 +36,27 @@ const GUESSED_END = /[.,…。、，]*\s*$/u;
 
 /** Said to press Enter. The model may write either as one word. */
 const ENTER = [["press", "enter"], ["enter", "press"]];
+/** Nothing said for this long after it is a pause, in seconds. "Press enter to continue" has none. */
+const ENTER_PAUSE = 0.6;
+/** What tells of a pause when a recording is only heard whole: the model may write just a comma. */
+const PAUSE_MARK = /[.,;:!?…。、，！？]\s*$/u;
 /** What is left dangling when a sentence ends with that. */
 const BEFORE_ENTER = /[\s,;:–—-]+$/u;
 
-/** Where Enter is asked for in `list`, from `from` on. */
-function findEnter(list: string[], from: number): { at: number; length: number } | null {
+type Enter = { at: number; length: number };
+
+/** Where Enter is asked for in `list`, from `from` on, if it `counts` there. */
+function findEnter(
+  list: string[],
+  from: number,
+  counts: (end: number) => boolean,
+): Enter | null {
   for (let at = from; at < list.length; at++) {
     const word = plain(list[at]!);
     const next = plain(list[at + 1] ?? "");
     for (const [first, second] of ENTER) {
-      if (word === `${first}${second}`) return { at, length: 1 };
-      if (word === first && next === second) return { at, length: 2 };
+      if (word === `${first}${second}` && counts(at + 1)) return { at, length: 1 };
+      if (word === first && next === second && counts(at + 2)) return { at, length: 2 };
     }
   }
   return null;
@@ -60,13 +70,16 @@ export class LiveText {
   #typed: string[] = [];
   /** How many of them came before Enter was last pressed, and can never change again. */
   #sent = 0;
-  /** The last pass heard Enter asked for. It takes two: it may become "enter pressing". */
-  #heardEnter = false;
+  /** How long the piece was when Enter was first heard at its end, if nothing followed since. */
+  #enterSince: number | null = null;
+  /** The piece is heard while it grows, so a pause shows by itself. */
+  #growing = false;
 
   constructor(private readonly enterPress = false) {}
 
-  /** Takes what the model hears so far. */
-  hear(text: string): Change[] {
+  /** Takes what the model hears so far, in the piece's first `seconds`. */
+  hear(text: string, seconds: number): Change[] {
+    this.#growing = true;
     const now = words(text.replace(GUESSED_END, ""));
     const last = now.pop();
     if (last === undefined) return [];
@@ -74,9 +87,15 @@ export class LiveText {
     // Less than what is settled: a slip, which the next pass mends.
     if (next.length >= CHANGEABLE || typed.length < this.#sent) return [];
     const enter = this.#enterIn(typed);
-    const unsure = enter !== null && !this.#heardEnter;
-    this.#heardEnter = unsure;
-    return this.#become(unsure ? typed.slice(0, enter.at) : typed);
+    if (enter === null) {
+      this.#enterSince = null;
+      return this.#become(typed);
+    }
+    this.#enterSince ??= seconds;
+    // Kept back until it is clear whether it is one.
+    if (seconds - this.#enterSince < ENTER_PAUSE) return this.#become(typed.slice(0, enter.at));
+    this.#enterSince = null;
+    return this.#become(typed);
   }
 
   /**
@@ -91,12 +110,15 @@ export class LiveText {
     );
     this.#typed = last ? [] : next;
     this.#sent = last ? 0 : Math.max(0, this.#sent - typed.length);
-    this.#heardEnter = false;
+    this.#enterSince = null;
     return changes;
   }
 
-  #enterIn(typed: string[]) {
-    return this.enterPress ? findEnter(typed, this.#sent) : null;
+  /** Enter counts at the end, and before a pause. */
+  #enterIn(typed: string[]): Enter | null {
+    if (!this.enterPress) return null;
+    return findEnter(typed, this.#sent, (end) =>
+      end === typed.length || !this.#growing && PAUSE_MARK.test(typed[end - 1]!));
   }
 
   #become(typed: string[]): Change[] {

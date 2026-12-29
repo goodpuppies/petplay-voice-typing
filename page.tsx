@@ -144,7 +144,7 @@ export default function VoiceTypingPage(
         row={5}
         span={1}
         title="Press Enter by voice"
-        hint='Say "press enter"'
+        hint='Say "press enter", then pause'
         value={config.enterPress}
         onChange={(enterPress) => update({ enterPress })}
       />

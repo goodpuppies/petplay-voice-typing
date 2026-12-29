@@ -11,7 +11,8 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
   nothing before that is changed any more. On a processor they come some sentences at a time. This
   can be turned off, and then everything is typed when you stop.
 - Nothing presses Enter for you, unless you turn on **Press Enter by voice** in the settings: then
-  saying "press enter" or "enter press" does, wherever it is in what you say, and it is not typed.
+  saying "press enter" or "enter press" and pausing does, and it is not typed. When you go on
+  talking, as in "press enter to continue", it is text like any other.
 - Everything runs on this PC. Nothing you say leaves it.
 - The first press downloads the speech engine (23 MB) and the model (2.2 GB), then you press again.
   A copy of the model that T3 Code, Handy or the Hugging Face cache has is used instead.
