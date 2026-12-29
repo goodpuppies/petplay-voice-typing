@@ -10,6 +10,8 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
   of the sentence makes it clearer. Click elsewhere or press a key of the VR keyboard meanwhile, and
   nothing before that is changed any more. On a processor they come some sentences at a time. This
   can be turned off, and then everything is typed when you stop.
+- Say a word again to correct it: "bed play, pet play" becomes "pet play", while the words appear as
+  you talk. What was understood the same from the start, as in "very, very good", stays twice.
 - Nothing presses Enter for you, unless you turn on **Press Enter by voice** in the settings: then
   saying "press enter" or "enter press" and pausing does, and it is not typed. When you go on
   talking, as in "press enter to continue", it is text like any other.

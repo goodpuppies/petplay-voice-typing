@@ -45,7 +45,8 @@ function screen(enterPress = false) {
   return {
     /** `after`: how much longer the recording is than the last time, in seconds. */
     hear: (heard: string, after = 1) => apply(live.hear(heard, seconds += after)),
-    finish: (heard: string, last = true) => apply(live.finish(heard, last)),
+    cut: (whole: string, tail: string) => apply(live.cut(whole, tail, seconds, seconds / 2)),
+    finish: (heard: string) => apply(live.finish(heard)),
   };
 }
 
@@ -76,10 +77,10 @@ Deno.test("live: what is long settled stays", () => {
 });
 
 Deno.test("live: words from after a cut belong to the next piece", () => {
-  const { hear, finish } = screen();
-  hear("30 years. And so, my fellow Americans, ask not what your cow");
+  const { hear, cut, finish } = screen();
+  hear("30 years. And so, my fellow Americans, ask not what your");
   assertEquals(
-    finish("30 years. And so, my fellow Americans.", false),
+    cut("30 years. And so, my fellow Americans. ask not what your cow.", "Ask not what your cow."),
     "30 years. And so, my fellow Americans. ask not what your cow",
   );
   assertEquals(
@@ -93,7 +94,7 @@ Deno.test("live: words from after a cut belong to the next piece", () => {
 });
 
 Deno.test("live: \"enter press\" presses Enter once, and is not typed", () => {
-  const { hear, finish } = screen(true);
+  const { hear, cut, finish } = screen(true);
   assertEquals(hear("See you there, enter."), "See you there, enter");
   // There may be more to come.
   assertEquals(hear("See you there. Enter press."), "See you there. ");
@@ -103,7 +104,7 @@ Deno.test("live: \"enter press\" presses Enter once, and is not typed", () => {
   // Hearing the start differently changes nothing that was sent, nor does a slip.
   assertEquals(hear("See you their enter press and bring"), "See you there.⏎and bring");
   assertEquals(hear("See you"), "See you there.⏎and bring");
-  assertEquals(finish("See you there. Enter press.", false), "See you there.⏎and bring");
+  assertEquals(cut("See you there. Enter press. And bring.", "And bring."), "See you there.⏎And bring");
   hear("And bring cake enter press");
   assertEquals(finish("And bring cake. Enter-press."), "See you there.⏎And bring cake.⏎");
 });
@@ -122,10 +123,10 @@ Deno.test("\"press enter\" is text when you go on talking", () => {
 });
 
 Deno.test("live: Enter pressed after a cut is not pressed again in the next piece", () => {
-  const { hear, finish } = screen(true);
+  const { hear, cut, finish } = screen(true);
   hear("One two. Three enter press");
   hear("One two. Three enter press");
-  assertEquals(finish("One two.", false), "One two. Three⏎");
+  assertEquals(cut("One two. Three. Enter press.", "Three. Enter press."), "One two. Three⏎");
   assertEquals(hear("Three. Enter press."), "One two. Three⏎");
   assertEquals(finish("Three. Enter press. Four."), "One two. Three⏎Four. ");
 });
@@ -142,6 +143,51 @@ Deno.test("\"press enter\" does the same, and either only when it is on", () => 
   assertEquals(screen().finish("Hello. Enter press."), "Hello. Enter press. ");
   assertEquals(screen().finish("Hello. Press enter."), "Hello. Press enter. ");
   assertEquals(screen(true).finish("Enter press."), "⏎");
+});
+
+Deno.test("live: what is repeated to correct it is typed once", () => {
+  // As Qwen3 ASR heard it.
+  const { hear, finish } = screen();
+  hear("and the name of it is Medley.");
+  hear("and the name of it is Bedplay.");
+  assertEquals(hear("and the name of it is Pet Play. Pet Play."), "and the name of it is Pet Play");
+  assertEquals(
+    hear("and the name of it is Pet Play. Pet Play, you can use"),
+    "and the name of it is Pet Play, you can use",
+  );
+  const rest = "you can use it in many games at the same time, and it also works.";
+  assertEquals(
+    finish(`and the name of it is Pet Play. Pet Play. Y${rest.slice(1)}`),
+    `and the name of it is Pet Play. Y${rest.slice(1)} `,
+  );
+});
+
+Deno.test("live: a correction right after a cut is typed once", () => {
+  const { hear, cut, finish } = screen();
+  hear("the name of it is bed play");
+  hear("the name of it is pet play");
+  assertEquals(
+    cut("the name of it is pet play. Pet play.", "Pet play."),
+    "the name of it is pet play",
+  );
+  assertEquals(finish("Pet play is great."), "the name of it is Pet play is great. ");
+});
+
+Deno.test("live: what is meant twice stays twice", () => {
+  for (
+    const [first, both] of [
+      ["It was very", "It was very, very good. "],
+      ["I real", "I really, really like it. "],
+      ["By", "Bye, bye. "],
+      ["Thank you", "Thank you. Thank you. "],
+      ["Turn it on", "Turn it on. Turn it off. "],
+    ]
+  ) {
+    const { hear, finish } = screen();
+    hear(first!);
+    hear(both!);
+    assertEquals(finish(both!), both);
+  }
 });
 
 Deno.test("live: writing without spaces goes by character", () => {

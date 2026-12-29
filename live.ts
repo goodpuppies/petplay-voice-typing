@@ -34,6 +34,15 @@ const CHANGEABLE = 12;
 /** The model ends every guess like a sentence, though you are in the middle of one. */
 const GUESSED_END = /[.,…。、，]*\s*$/u;
 
+/** In words. */
+const LONGEST_CORRECTION = 6;
+/** In letters: "no, no" and "bye bye" are not corrections. */
+const SHORTEST_CORRECTION = 4;
+/** How many passes back a word may have been heard as another. */
+const PASSES = 60;
+/** What follows a word's last letter. */
+const AFTER_WORD = /[^\p{L}\p{N}]*$/u;
+
 /** Said to press Enter. The model may write either as one word. */
 const ENTER = [["press", "enter"], ["enter", "press"]];
 /** Nothing said for this long after it is a pause, in seconds. "Press enter to continue" has none. */
@@ -74,44 +83,96 @@ export class LiveText {
   #enterSince: number | null = null;
   /** The piece is heard while it grows, so a pause shows by itself. */
   #growing = false;
+  /** The plain words of the last passes. */
+  #passes: string[][] = [];
 
   constructor(private readonly enterPress = false) {}
 
   /** Takes what the model hears so far, in the piece's first `seconds`. */
   hear(text: string, seconds: number): Change[] {
-    this.#growing = true;
-    const now = words(text.replace(GUESSED_END, ""));
-    const last = now.pop();
-    if (last === undefined) return [];
-    const { typed, next } = this.#merge([...now, last.trimEnd()]);
-    // Less than what is settled: a slip, which the next pass mends.
-    if (next.length >= CHANGEABLE || typed.length < this.#sent) return [];
-    const enter = this.#enterIn(typed);
-    if (enter === null) {
-      this.#enterSince = null;
-      return this.#become(typed);
-    }
-    this.#enterSince ??= seconds;
-    // Kept back until it is clear whether it is one.
-    if (seconds - this.#enterSince < ENTER_PAUSE) return this.#become(typed.slice(0, enter.at));
-    this.#enterSince = null;
-    return this.#become(typed);
+    return this.#hear(text, seconds).changes;
   }
 
   /**
-   * Takes what the model made of the whole piece. A piece is cut in a pause some seconds back, so
-   * words from after the cut may be typed already: unless it is the `last`, they start the next.
+   * Takes what the model hears when the piece is cut: in the `whole` of it, up to now, and in the
+   * `tail` after the cut, with which the next piece starts. `tailSeconds` is how long that is.
    */
-  finish(text: string, last: boolean): Change[] {
-    const { typed, next } = this.#merge(words(text));
-    const sent = this.#typed.slice(0, this.#sent);
-    const changes = this.#become(
-      !last ? [...typed, ...next] : typed.length < sent.length ? sent : typed,
-    );
-    this.#typed = last ? [] : next;
-    this.#sent = last ? 0 : Math.max(0, this.#sent - typed.length);
+  cut(whole: string, tail: string, seconds: number, tailSeconds: number): Change[] {
+    const after = words(tail).reverse();
+    if (after.length === 0) return this.finish(whole);
+    const { changes, heard, length } = this.#hear(whole, seconds);
+    const kept = length - meeting(after, [...heard].reverse())[1];
+    this.#typed = this.#typed.slice(Math.max(0, kept));
+    this.#sent = Math.max(0, this.#sent - Math.max(0, kept));
+    if (this.#enterSince !== null) this.#enterSince -= seconds - tailSeconds;
+    return changes;
+  }
+
+  /** Takes what the model made of the whole piece, which is over. */
+  finish(text: string): Change[] {
+    const { typed, slip } = this.#merge(this.#corrected(words(text)));
+    const changes = this.#become(slip ? this.#typed : typed);
+    this.#typed = [];
+    this.#sent = 0;
     this.#enterSince = null;
     return changes;
+  }
+
+  /** `length`: how many words the piece has now, with those kept back. */
+  #hear(text: string, seconds: number): { changes: Change[]; heard: string[]; length: number } {
+    this.#growing = true;
+    const now = words(text.replace(GUESSED_END, ""));
+    const heard = this.#corrected(now);
+    this.#passes.push(now.map(plain));
+    if (this.#passes.length > PASSES) this.#passes.shift();
+    const last = heard.pop();
+    if (last !== undefined) heard.push(last.trimEnd());
+    const { typed, slip } = this.#merge(heard);
+    // The next pass mends it.
+    if (last === undefined || slip) return { changes: [], heard, length: this.#typed.length };
+    const enter = this.#enterIn(typed);
+    if (enter !== null) this.#enterSince ??= seconds;
+    // Kept back until it is clear whether it is one.
+    const unsure = enter !== null && seconds - this.#enterSince! < ENTER_PAUSE;
+    if (!unsure) this.#enterSince = null;
+    const changes = this.#become(unsure ? typed.slice(0, enter.at) : typed);
+    return { changes, heard, length: typed.length };
+  }
+
+  /**
+   * Without what was said twice to correct it. The model mends the first with the second, but
+   * writes both: "bed play" becomes "pet play, pet play". What was heard the same from the start
+   * was meant twice.
+   */
+  #corrected(heard: string[]): string[] {
+    const out = [...heard];
+    for (let at = 0; at < out.length; at++) {
+      for (let length = Math.min(LONGEST_CORRECTION, (out.length - at) >> 1); length > 0; length--) {
+        const first = out.slice(at, at + length);
+        const second = out.slice(at + length, at + 2 * length);
+        const said = first.map(plain).join("");
+        if (said !== second.map(plain).join("") || !this.#wasOther(out.slice(0, at), said)) continue;
+        // Written as the first, with what follows the second.
+        const end = first.pop()!.replace(AFTER_WORD, "") + second.at(-1)!.match(AFTER_WORD)![0];
+        out.splice(at, 2 * length, ...first, end);
+        break;
+      }
+    }
+    return out;
+  }
+
+  /** Whether `said`, after the words `before`, was heard as something like it at first. */
+  #wasOther(before: string[], said: string): boolean {
+    if (said.length < SHORTEST_CORRECTION) return false;
+    const context = before.slice(-3).map(plain);
+    return this.#passes.some((pass) => {
+      let at = pass.length - 1;
+      while (at >= 0 && !context.every((word, i) => pass[at - context.length + i] === word)) at--;
+      const other = at < 0 ? "" : pass.slice(at).join("");
+      // A word cut off in the middle is not another word.
+      if (other === "" || said.startsWith(other) || other.startsWith(said)) return false;
+      return distance([...other], [...said]) <= said.length * 0.6;
+    });
   }
 
   /** Enter counts at the end, and before a pause. */
@@ -136,18 +197,27 @@ export class LiveText {
     return changes;
   }
 
-  /** The piece's words when `heard` is all of it, and the typed ones that lie beyond it. */
-  #merge(heard: string[]): { typed: string[]; next: string[] } {
+  /** The piece's words when `heard` is all of it. A `slip` is less than what is settled. */
+  #merge(heard: string[]): { typed: string[]; slip: boolean } {
     const settled = this.#typed.slice(0, Math.max(this.#sent, this.#typed.length - CHANGEABLE));
     const [used, end] = meeting(settled, heard);
-    // Less than what is settled.
-    if (used < settled.length) {
-      return { typed: this.#typed.slice(0, used), next: this.#typed.slice(used) };
-    }
-    const rest = heard.slice(end);
-    const guessed = this.#typed.slice(settled.length);
-    return { typed: [...settled, ...rest], next: guessed.slice(meeting(guessed, rest)[0]) };
+    return { typed: [...settled, ...heard.slice(end)], slip: used < settled.length };
   }
+}
+
+/** The fewest characters to change, add or leave out between two words. */
+function distance(a: string[], b: string[]): number {
+  let row = b.map((_, j) => j + 1);
+  a.forEach((x, i) => {
+    let left = i + 1;
+    let corner = i;
+    row = row.map((above, j) => {
+      const here = Math.min(corner + (x === b[j] ? 0 : 1), above + 1, left + 1);
+      corner = above;
+      return left = here;
+    });
+  });
+  return row.at(-1) ?? a.length;
 }
 
 /**

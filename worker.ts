@@ -37,6 +37,8 @@ type Session = {
   /** Pieces in order. */
   transcribing: Promise<void>;
   live: LiveText;
+  /** Pieces are heard while they grow. */
+  growing: boolean;
   /** Words kept until the end, unless they are wanted at once. */
   kept: Change[] | null;
   heard: boolean;
@@ -48,9 +50,17 @@ function transcribe(to: Session, pcm: Float32Array<ArrayBuffer>, last: boolean):
   // The model makes words up when there are none.
   if (isSilent(pcm)) return;
   to.heard = true;
+  const tail = to.recording.pending;
   to.transcribing = to.transcribing.then(async () => {
-    const { text } = await (await engine).transcribe(pcm, to.language);
-    sendWords(to, to.live.finish(text, last));
+    const hear = async (sound: Float32Array<ArrayBuffer>) =>
+      (await (await engine).transcribe(sound, to.language)).text;
+    if (last || !to.growing) return sendWords(to, to.live.finish(await hear(pcm)));
+    // A cut falls in a pause, just where someone repeats a word to correct it: hear both sides.
+    const whole = new Float32Array(pcm.length + tail.length);
+    whole.set(pcm);
+    whole.set(tail, pcm.length);
+    const after = isSilent(tail) ? "" : await hear(tail);
+    sendWords(to, to.live.cut(await hear(whole), after, whole.length / RATE, tail.length / RATE));
   });
   // Reported when the recording ends.
   to.transcribing.catch(() => {});
@@ -71,6 +81,7 @@ function sendWords(from: Session, changes: Change[]): void {
 /** Listens again and again to the piece being spoken. Only a graphics card is fast enough. */
 async function listenLive(to: Session): Promise<void> {
   if ((await engine).backend.toLowerCase() === "cpu") return;
+  to.growing = true;
   let pause = LIVE_PAUSE_MS;
   while (session === to) {
     await new Promise((resolve) => setTimeout(resolve, pause));
@@ -98,6 +109,7 @@ function start(message: Extract<ToWorker, { do: "start" }>): void {
     language: message.language ?? undefined,
     transcribing: Promise.resolve(),
     live: new LiveText(message.enterPress),
+    growing: false,
     kept: message.live ? null : [],
     heard: false,
     stopping: false,
