@@ -15,7 +15,7 @@ import { BUTTON_ID, sanitizeConfig, type VoiceConfig, type VoiceStatus } from ".
 import { install, looksInstalled } from "./downloads.ts";
 import { MODELS } from "./models.ts";
 import { type FromWorker, LINE_MARK, type ToWorker, type WorkerOptions } from "./protocol.ts";
-import { muteInVrchat } from "./vrchat.ts";
+import { muteInVrchat, unmutedInVrchat } from "./vrchat.ts";
 
 initLogging({ actor: "voiceTyping" });
 const log = getPetplayLogger(["voiceTyping"]);
@@ -177,6 +177,8 @@ let limit: ReturnType<typeof setTimeout> | undefined;
 /** The way back from muting, in order: a short dictation can end before VRChat has muted. */
 let unmute: Promise<(() => Promise<void>) | null> = Promise.resolve(null);
 let preparing: AbortController | null = null;
+/** Ends the watch for the user unmuting themselves. */
+let listening: AbortController | null = null;
 
 async function begin(input?: string): Promise<void> {
   if (state.phase !== "idle") return;
@@ -193,11 +195,18 @@ async function begin(input?: string): Promise<void> {
   if (state.config.muteVrchat && input == null) {
     unmute = unmute.then(() => muteInVrchat()).catch(() => null);
   }
+  if (input == null) {
+    listening?.abort();
+    const { signal } = listening = new AbortController();
+    // Who unmutes talks to the room, not to the keyboard.
+    void unmutedInVrchat(signal).then((unmuted) => unmuted && end()).catch(() => {});
+  }
 }
 
 function end(): void {
   if (state.phase !== "recording") return;
   show("working");
+  listening?.abort();
   clearTimeout(limit);
   worker?.send({ do: "stop" });
   restoreVoice();
@@ -211,6 +220,7 @@ function restoreVoice(): Promise<void> {
 
 /** After a recording, however it went. */
 function finish(): void {
+  listening?.abort();
   clearTimeout(limit);
   clearTimeout(unloadTimer);
   void restoreVoice();
@@ -340,6 +350,7 @@ new PostMan(
     },
     __SHUTDOWN__: async () => {
       preparing?.abort();
+      listening?.abort();
       clearTimeout(limit);
       stopWorker();
       await restoreVoice();

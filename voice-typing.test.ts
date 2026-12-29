@@ -4,6 +4,7 @@ import { DEFAULT_CONFIG, sanitizeConfig } from "./config.ts";
 import { tarFiles } from "./downloads.ts";
 import { type Change, LiveText, words } from "./live.ts";
 import { enginePackage } from "./models.ts";
+import { unmutedInVrchat } from "./vrchat.ts";
 
 /** Noise as loud as speech, with silence between `from` and `to` seconds. */
 function speech(seconds: number, from: number, to: number): Float32Array<ArrayBuffer> {
@@ -156,6 +157,29 @@ Deno.test("silence is told from speech", () => {
   assertEquals(level(new Float32Array(1600)), 0);
   assert(level(speech(1, 0, 0)) > 0.4);
   assertEquals(quietestPoint(new Float32Array(100), 0, 100), 50);
+});
+
+Deno.test("unmuting in VRChat is noticed, but not being unmuted all along", async () => {
+  let answers: (boolean | null)[] = [];
+  let asked = 0;
+  const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, () => {
+    const muted = answers[Math.min(asked++, answers.length - 1)];
+    return muted === null ? new Response("", { status: 500 }) : Response.json({ VALUE: [muted] });
+  });
+  const ports = () => Promise.resolve({ http: server.addr.port, osc: 0 });
+  const watch = (says: (boolean | null)[]) => {
+    [answers, asked] = [says, 0];
+    return unmutedInVrchat(AbortSignal.timeout(1_100), ports);
+  };
+  try {
+    // Unmuted until our own muting takes hold, and one failed answer.
+    assertEquals(await watch([false, true, null, false]), true);
+    assertEquals(await watch([false]), false);
+    assertEquals(await watch([true, null]), false);
+    assertEquals(await unmutedInVrchat(AbortSignal.timeout(100), () => Promise.resolve(null)), false);
+  } finally {
+    await server.shutdown();
+  }
 });
 
 Deno.test("settings from a file are checked", () => {

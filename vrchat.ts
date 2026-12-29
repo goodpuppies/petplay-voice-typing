@@ -1,5 +1,6 @@
 /**
- * Mutes the user in VRChat while they dictate, so the room does not hear it. Through the VRChat
+ * Mutes the user in VRChat while they dictate, so the room does not hear it, and notices when they
+ * unmute themselves to talk to it. Through the VRChat
  * mod's link (`vrchatLink`), which knows where VRChat listens; without it nothing is muted.
  */
 import { encodeOscMessage } from "@petplay/classes/oscQuery/osc.ts";
@@ -14,6 +15,7 @@ const HOST = "127.0.0.1";
 /** VRChat reads its inputs once a frame. */
 const PRESS_MS = 80;
 const CONFIRM_MS = 600;
+const WATCH_MS = 200;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function vrchat(): Promise<Ports | null> {
@@ -71,4 +73,21 @@ export async function muteInVrchat(): Promise<(() => Promise<void>) | null> {
     await wait(100);
   }
   return null;
+}
+
+/** Waits until the user, muted by whomever, is unmuted. False once `signal` ends the wait. */
+export async function unmutedInVrchat(
+  signal: AbortSignal,
+  find: () => Promise<Ports | null> = vrchat,
+): Promise<boolean> {
+  const ports = await find();
+  let muted = false;
+  while (ports && !signal.aborted) {
+    const now = await isMuted(ports);
+    if (signal.aborted) break;
+    if (muted && now === false) return true;
+    muted = now ?? muted;
+    await wait(WATCH_MS);
+  }
+  return false;
 }

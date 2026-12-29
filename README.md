@@ -16,7 +16,8 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
 - Everything runs on this PC. Nothing you say leaves it.
 - The first press downloads the speech engine (23 MB) and the model (2.2 GB), then you press again.
   A copy of the model that T3 Code, Handy or the Hugging Face cache has is used instead.
-- In VRChat you are muted while you dictate, if the VRChat mod is on.
+- In VRChat you are muted while you dictate, if the VRChat mod is on. Unmute yourself and it stops
+  listening, and types what you said until then.
 - The microphone is the system's default one.
 
 Its settings page has the model, the language, what it runs on, typing while you talk, pressing Enter by voice and the muting.
