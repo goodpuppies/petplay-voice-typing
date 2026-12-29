@@ -10,7 +10,7 @@ import { getPetplayLogger, initLogging } from "@petplay/classes/logging.ts";
 import type { KeyboardButtonPress, KeyboardButtonState } from "@petplay/classes/mods/mod.ts";
 import { setKeyboardButton } from "@petplay/classes/mods/keyboardButton.ts";
 import { hideHudMessage, showHudMessage } from "@petplay/classes/toaster.ts";
-import { typeText } from "@petplay/classes/typeText.ts";
+import { pressEnter, typeText } from "@petplay/classes/typeText.ts";
 import { BUTTON_ID, sanitizeConfig, type VoiceConfig, type VoiceStatus } from "./config.ts";
 import { install, looksInstalled } from "./downloads.ts";
 import { MODELS } from "./models.ts";
@@ -143,7 +143,7 @@ function heard(message: FromWorker): void {
       if (state.phase === "recording") button({ fill: message.level });
       return;
     case "words":
-      type(message.text, message.over);
+      type(message.text, message.over, message.enter === true);
       return;
     case "done":
       finish();
@@ -162,9 +162,11 @@ function heard(message: FromWorker): void {
 /** One after another: pieces of a sentence must not pass each other. */
 let typing: Promise<void> = Promise.resolve();
 
-function type(text: string, over: string): void {
+function type(text: string, over: string, enter: boolean): void {
   typing = typing.then(async () => {
-    if (!await typeText(text, over)) problem("there is no keyboard to type with");
+    if (!await typeText(text, over) || enter && !await pressEnter()) {
+      problem("there is no keyboard to type with");
+    }
   }).catch((error) => problem(messageOf(error)));
 }
 
@@ -183,7 +185,8 @@ async function begin(input?: string): Promise<void> {
   if (!worker) {
     if (!await prepare()) return;
   }
-  worker!.send({ do: "start", language: state.config.language, live: state.config.live, input });
+  const { language, live, enterPress } = state.config;
+  worker!.send({ do: "start", language, live, enterPress, input });
   show("recording");
   limit = setTimeout(end, LONGEST_MS);
   // A recording from a file says nothing aloud.

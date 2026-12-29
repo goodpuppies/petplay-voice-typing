@@ -142,8 +142,18 @@ export default function VoiceTypingPage(
       />
       <ToggleSetting
         row={5}
+        span={1}
+        title='Say "enter press"'
+        hint="To press Enter"
+        value={config.enterPress}
+        onChange={(enterPress) => update({ enterPress })}
+      />
+      <ToggleSetting
+        row={5}
+        col={1}
+        span={1}
         title="Mute in VRChat"
-        hint="So the room does not hear you dictate"
+        hint="While you dictate"
         value={config.muteVrchat}
         onChange={(muteVrchat) => update({ muteVrchat })}
       />

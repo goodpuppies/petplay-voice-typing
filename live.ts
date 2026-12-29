@@ -34,44 +34,86 @@ const CHANGEABLE = 12;
 /** The model ends every guess like a sentence, though you are in the middle of one. */
 const GUESSED_END = /[.,…。、，]*\s*$/u;
 
-/** `text` takes the place of `over`, which was typed last. */
-export type Change = { text: string; over: string };
+/** Said to press Enter. The other way round, people say it when they explain something. */
+const ENTER = ["enter", "press"];
+/** What is left dangling when a sentence ends with that. */
+const BEFORE_ENTER = /[\s,;:–—-]+$/u;
+
+/** Where Enter is asked for in `list`, from `from` on. */
+function findEnter(list: string[], from: number): { at: number; length: number } | null {
+  for (let at = from; at < list.length; at++) {
+    const word = plain(list[at]!);
+    if (word === ENTER.join("")) return { at, length: 1 };
+    if (word === ENTER[0] && plain(list[at + 1] ?? "") === ENTER[1]) return { at, length: 2 };
+  }
+  return null;
+}
+
+/** `text` takes the place of `over`, which was typed last. Then Enter is pressed, if `enter`. */
+export type Change = { text: string; over: string; enter?: boolean };
 
 export class LiveText {
   /** The words of the piece as they stand. */
   #typed: string[] = [];
+  /** How many of them came before Enter was last pressed, and can never change again. */
+  #sent = 0;
+  /** The last pass heard Enter asked for. It takes two: it may become "enter pressing". */
+  #heardEnter = false;
+
+  constructor(private readonly enterPress = false) {}
 
   /** Takes what the model hears so far. */
-  hear(text: string): Change {
+  hear(text: string): Change[] {
     const now = words(text.replace(GUESSED_END, ""));
     const last = now.pop();
-    if (last === undefined) return { text: "", over: "" };
+    if (last === undefined) return [];
     const { typed, next } = this.#merge([...now, last.trimEnd()]);
     // Less than what is settled: a slip, which the next pass mends.
-    if (next.length >= CHANGEABLE) return { text: "", over: "" };
-    return this.#become(typed);
+    if (next.length >= CHANGEABLE || typed.length < this.#sent) return [];
+    const enter = this.#enterIn(typed);
+    const unsure = enter !== null && !this.#heardEnter;
+    this.#heardEnter = unsure;
+    return this.#become(unsure ? typed.slice(0, enter.at) : typed);
   }
 
   /**
    * Takes what the model made of the whole piece. A piece is cut in a pause some seconds back, so
    * words from after the cut may be typed already: unless it is the `last`, they start the next.
    */
-  finish(text: string, last: boolean): Change {
+  finish(text: string, last: boolean): Change[] {
     const { typed, next } = this.#merge(words(text));
-    const change = this.#become(last ? typed : [...typed, ...next]);
+    const sent = this.#typed.slice(0, this.#sent);
+    const changes = this.#become(
+      !last ? [...typed, ...next] : typed.length < sent.length ? sent : typed,
+    );
     this.#typed = last ? [] : next;
-    return change;
+    this.#sent = last ? 0 : Math.max(0, this.#sent - typed.length);
+    this.#heardEnter = false;
+    return changes;
   }
 
-  #become(typed: string[]): Change {
-    const over = this.#typed.join("");
+  #enterIn(typed: string[]) {
+    return this.enterPress ? findEnter(typed, this.#sent) : null;
+  }
+
+  #become(typed: string[]): Change[] {
+    const changes: Change[] = [];
+    let over = this.#typed.slice(this.#sent).join("");
+    for (let enter = this.#enterIn(typed); enter; enter = this.#enterIn(typed)) {
+      const text = typed.slice(this.#sent, enter.at).join("").replace(BEFORE_ENTER, "");
+      changes.push({ text, over, enter: true });
+      over = "";
+      this.#sent = enter.at + enter.length;
+    }
+    const text = typed.slice(this.#sent).join("");
+    if (text !== over) changes.push({ text, over });
     this.#typed = typed;
-    return { text: typed.join(""), over };
+    return changes;
   }
 
   /** The piece's words when `heard` is all of it, and the typed ones that lie beyond it. */
   #merge(heard: string[]): { typed: string[]; next: string[] } {
-    const settled = this.#typed.slice(0, -CHANGEABLE);
+    const settled = this.#typed.slice(0, Math.max(this.#sent, this.#typed.length - CHANGEABLE));
     const [used, end] = meeting(settled, heard);
     // Less than what is settled.
     if (used < settled.length) {

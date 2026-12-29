@@ -38,7 +38,7 @@ type Session = {
   transcribing: Promise<void>;
   live: LiveText;
   /** Words kept until the end, unless they are wanted at once. */
-  kept: string[] | null;
+  kept: Change[] | null;
   heard: boolean;
   stopping: boolean;
 };
@@ -56,10 +56,16 @@ function transcribe(to: Session, pcm: Float32Array<ArrayBuffer>, last: boolean):
   to.transcribing.catch(() => {});
 }
 
-function sendWords(from: Session, { text, over }: Change): void {
-  if (text === over) return;
-  if (from.kept) from.kept.push(text);
-  else send({ is: "words", text, over });
+function sendWords(from: Session, changes: Change[]): void {
+  for (const change of changes) {
+    const before = from.kept?.at(-1);
+    if (!from.kept) send({ is: "words", ...change });
+    else if (!before || before.enter) from.kept.push({ ...change });
+    else {
+      before.text += change.text;
+      before.enter = change.enter;
+    }
+  }
 }
 
 /** Listens again and again to the piece being spoken. Only a graphics card is fast enough. */
@@ -91,7 +97,7 @@ function start(message: Extract<ToWorker, { do: "start" }>): void {
     microphone: null!,
     language: message.language ?? undefined,
     transcribing: Promise.resolve(),
-    live: new LiveText(),
+    live: new LiveText(message.enterPress),
     kept: message.live ? null : [],
     heard: false,
     stopping: false,
@@ -131,7 +137,7 @@ async function stop(): Promise<void> {
     session = null;
     transcribe(ending, ending.recording.finish(), true);
     await ending.transcribing;
-    if (ending.kept?.length) send({ is: "words", text: ending.kept.join(""), over: "" });
+    for (const change of ending.kept ?? []) send({ is: "words", ...change });
     send({ is: "done", silent: !ending.heard });
   } catch (error) {
     session = null;

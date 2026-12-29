@@ -10,14 +10,15 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
   of the sentence makes it clearer. Click elsewhere or press a key of the VR keyboard meanwhile, and
   nothing before that is changed any more. On a processor they come some sentences at a time. This
   can be turned off, and then everything is typed when you stop.
-- Nothing presses Enter for you.
+- Nothing presses Enter for you, unless you turn on **Say "enter press"** in the settings: then saying
+  that presses Enter, and it is not typed. "Press enter" is typed as you say it.
 - Everything runs on this PC. Nothing you say leaves it.
 - The first press downloads the speech engine (23 MB) and the model (2.2 GB), then you press again.
   A copy of the model that T3 Code, Handy or the Hugging Face cache has is used instead.
 - In VRChat you are muted while you dictate, if the VRChat mod is on.
 - The microphone is the system's default one.
 
-Its settings page has the model, the language, what it runs on, typing while you talk and the muting.
+Its settings page has the model, the language, what it runs on, typing while you talk, "enter press" and the muting.
 
 ## Models
 

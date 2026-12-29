@@ -12,6 +12,8 @@ export type VoiceConfig = {
   device: Device;
   /** Type while you still talk (on a graphics card). */
   live: boolean;
+  /** Saying "enter press" presses Enter instead of being typed. */
+  enterPress: boolean;
   /** Mute yourself in VRChat while dictating. */
   muteVrchat: boolean;
 };
@@ -21,6 +23,7 @@ export const DEFAULT_CONFIG: VoiceConfig = {
   language: null,
   device: "auto",
   live: true,
+  enterPress: false,
   muteVrchat: true,
 };
 
@@ -33,6 +36,7 @@ export function sanitizeConfig(value: unknown): VoiceConfig {
     language: model.languages.includes(v.language ?? "") ? v.language! : null,
     device: v.device === "gpu" || v.device === "cpu" ? v.device : "auto",
     live: v.live !== false,
+    enterPress: v.enterPress === true,
     muteVrchat: v.muteVrchat !== false,
   };
 }

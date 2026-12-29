@@ -29,12 +29,16 @@ Deno.test("a long recording is cut in a pause, and nothing is lost", () => {
 });
 
 /** What stands on the screen after each step. */
-function screen() {
-  const live = new LiveText();
+function screen(enterPress = false) {
+  const live = new LiveText(enterPress);
   let text = "";
-  const apply = (change: Change) => {
-    assert(text.endsWith(change.over), `"${text}" does not end with "${change.over}"`);
-    return text = text.slice(0, text.length - change.over.length) + change.text;
+  const apply = (changes: Change[]) => {
+    for (const { text: words, over, enter } of changes) {
+      assert(text.endsWith(over), `"${text}" does not end with "${over}"`);
+      assert(!over.includes("⏎"), "nothing before an Enter is erased");
+      text = text.slice(0, text.length - over.length) + words + (enter ? "⏎" : "");
+    }
+    return text;
   };
   return {
     hear: (heard: string) => apply(live.hear(heard)),
@@ -85,6 +89,39 @@ Deno.test("live: words from after a cut belong to the next piece", () => {
   );
 });
 
+Deno.test("live: \"enter press\" presses Enter once, and is not typed", () => {
+  const { hear, finish } = screen(true);
+  assertEquals(hear("See you there, enter."), "See you there, enter");
+  // The first time it may still become something else.
+  assertEquals(hear("See you there. Enter press."), "See you there. ");
+  assertEquals(hear("See you there. Enter press."), "See you there.⏎");
+  assertEquals(hear("See you there. Enter, press."), "See you there.⏎");
+  // Hearing the start differently changes nothing that was sent, nor does a slip.
+  assertEquals(hear("See you their enter press and bring"), "See you there.⏎and bring");
+  assertEquals(hear("See you"), "See you there.⏎and bring");
+  assertEquals(finish("See you there. Enter press.", false), "See you there.⏎and bring");
+  hear("And bring cake enter press");
+  assertEquals(finish("And bring cake. Enter-press."), "See you there.⏎And bring cake.⏎");
+});
+
+Deno.test("live: Enter pressed after a cut is not pressed again in the next piece", () => {
+  const { hear, finish } = screen(true);
+  hear("One two. Three enter press");
+  hear("One two. Three enter press");
+  assertEquals(finish("One two.", false), "One two. Three⏎");
+  assertEquals(hear("Three. Enter press."), "One two. Three⏎");
+  assertEquals(finish("Three. Enter press. Four."), "One two. Three⏎Four. ");
+});
+
+Deno.test("only \"enter press\" itself presses Enter, and only when it is on", () => {
+  const { hear, finish } = screen(true);
+  hear("It was enter press");
+  hear("It was enter pressing");
+  assertEquals(finish("Then press enter to continue."), "Then press enter to continue. ");
+  assertEquals(screen().finish("Hello. Enter press."), "Hello. Enter press. ");
+  assertEquals(screen(true).finish("Enter press."), "⏎");
+});
+
 Deno.test("live: writing without spaces goes by character", () => {
   assertEquals(words("今日は GPU です。").join("|"), "今|日|は|GPU |で|す|。");
   const { hear, finish } = screen();
@@ -108,6 +145,7 @@ Deno.test("settings from a file are checked", () => {
     language: "fi",
     device: "cpu",
     live: false,
+    enterPress: true,
     muteVrchat: false,
   };
   assertEquals(sanitizeConfig(mine), mine as typeof DEFAULT_CONFIG);
