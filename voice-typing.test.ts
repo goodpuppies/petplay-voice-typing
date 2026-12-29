@@ -113,12 +113,17 @@ Deno.test("live: Enter pressed after a cut is not pressed again in the next piec
   assertEquals(finish("Three. Enter press. Four."), "One two. Three⏎Four. ");
 });
 
-Deno.test("only \"enter press\" itself presses Enter, and only when it is on", () => {
+Deno.test("\"press enter\" does the same, and either only when it is on", () => {
   const { hear, finish } = screen(true);
   hear("It was enter press");
   hear("It was enter pressing");
-  assertEquals(finish("Then press enter to continue."), "Then press enter to continue. ");
+  assertEquals(finish("It was entering, pressed."), "It was entering, pressed. ");
+  const other = screen(true);
+  other.hear("Hello. Press enter");
+  assertEquals(other.hear("Hello. Press enter."), "Hello.⏎");
+  assertEquals(other.finish("Hello. Press Enter. Bye, press enter."), "Hello.⏎Bye⏎");
   assertEquals(screen().finish("Hello. Enter press."), "Hello. Enter press. ");
+  assertEquals(screen().finish("Hello. Press enter."), "Hello. Press enter. ");
   assertEquals(screen(true).finish("Enter press."), "⏎");
 });
 

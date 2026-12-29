@@ -12,7 +12,7 @@ export type VoiceConfig = {
   device: Device;
   /** Type while you still talk (on a graphics card). */
   live: boolean;
-  /** Saying "enter press" presses Enter instead of being typed. */
+  /** Saying "press enter" or "enter press" presses Enter instead of being typed. */
   enterPress: boolean;
   /** Mute yourself in VRChat while dictating. */
   muteVrchat: boolean;

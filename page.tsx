@@ -143,8 +143,8 @@ export default function VoiceTypingPage(
       <ToggleSetting
         row={5}
         span={1}
-        title='Say "enter press"'
-        hint="To press Enter"
+        title="Press Enter by voice"
+        hint='Say "press enter"'
         value={config.enterPress}
         onChange={(enterPress) => update({ enterPress })}
       />

@@ -34,8 +34,8 @@ const CHANGEABLE = 12;
 /** The model ends every guess like a sentence, though you are in the middle of one. */
 const GUESSED_END = /[.,…。、，]*\s*$/u;
 
-/** Said to press Enter. The other way round, people say it when they explain something. */
-const ENTER = ["enter", "press"];
+/** Said to press Enter. The model may write either as one word. */
+const ENTER = [["press", "enter"], ["enter", "press"]];
 /** What is left dangling when a sentence ends with that. */
 const BEFORE_ENTER = /[\s,;:–—-]+$/u;
 
@@ -43,8 +43,11 @@ const BEFORE_ENTER = /[\s,;:–—-]+$/u;
 function findEnter(list: string[], from: number): { at: number; length: number } | null {
   for (let at = from; at < list.length; at++) {
     const word = plain(list[at]!);
-    if (word === ENTER.join("")) return { at, length: 1 };
-    if (word === ENTER[0] && plain(list[at + 1] ?? "") === ENTER[1]) return { at, length: 2 };
+    const next = plain(list[at + 1] ?? "");
+    for (const [first, second] of ENTER) {
+      if (word === `${first}${second}`) return { at, length: 1 };
+      if (word === first && next === second) return { at, length: 2 };
+    }
   }
   return null;
 }
