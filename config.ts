@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, MODELS, modelsFor } from "./models.ts";
+import { AUTO_MODEL_ID, languagesFor, MODELS } from "./models.ts";
 
 export const BUTTON_ID = "voice-typing";
 
@@ -34,10 +34,9 @@ export const DEFAULT_CONFIG: VoiceConfig = {
 export function sanitizeConfig(value: unknown): VoiceConfig {
   const v = (value ?? {}) as Partial<VoiceConfig>;
   const model = MODELS.find((m) => m.id === v.model)?.id ?? AUTO_MODEL_ID;
-  const { languages } = modelsFor(model, "auto")[0]!;
   return {
     model,
-    language: languages.includes(v.language ?? "") ? v.language! : null,
+    language: languagesFor(model).includes(v.language ?? "") ? v.language! : null,
     device: v.device === "gpu" || v.device === "cpu" ? v.device : "auto",
     live: v.live !== false,
     enterPress: v.enterPress === true,

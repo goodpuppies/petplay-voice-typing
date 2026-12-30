@@ -12,7 +12,8 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
   processor their words come some sentences at a time. This can be turned off, and then everything
   is typed when you stop.
 - Say a word again to correct it: "bed play, pet play" becomes "pet play", while the words appear as
-  you talk. What was understood the same from the start, as in "very, very good", stays twice.
+  you talk. What was understood the same from the start, as in "very, very good", stays twice. Qwen3 understands
+  this best; the other models mostly type both words.
 - Nothing presses Enter for you, unless you turn on **Press Enter by voice** in the settings: then
   saying "press enter" or "enter press" and pausing does, and it is not typed. When you go on
   talking, as in "press enter to continue", it is text like any other.
@@ -20,7 +21,7 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
   the periods that end sentences: "i dont know its 3.5 meters". Question marks and exclamation marks
   stay, and so do the points and commas inside numbers and web addresses.
 - Everything runs on this PC. Nothing you say leaves it.
-- The first press downloads the speech engine (23 MB) and the models (2.9 GB, or 0.5 GB without a
+- The first press downloads the speech engine (23 MB) and the models (2.7 GB, or 0.5 GB without a
   graphics card for the large one), then you press again.
   A copy of the model that T3 Code, Handy or the Hugging Face cache has is used instead.
 - In VRChat you are muted while you dictate, if the VRChat mod is on. Unmute yourself and it stops
@@ -34,15 +35,16 @@ voice, lowercase mode and the muting.
 
 | Model | Size | Good for |
 |---|---|---|
-| Automatic (default) | 2.9 GB | Cohere 2.0 on a graphics card with room for it, else Cohere 2.0 Nano |
+| Automatic (default) | 2.7 GB | Qwen3 ASR 1.7B on a graphics card with room for it, else Cohere 2.0 Nano, or Qwen3 ASR 0.6B for a language Nano does not have |
 | Cohere 2.0 | 2.4 GB | 14 languages, the most accurate |
 | Cohere 2.0 Nano | 0.5 GB | the same languages, by far the fastest on a processor |
-| Qwen3 ASR 1.7B | 2.2 GB | 30 languages |
+| Qwen3 ASR 1.7B | 2.2 GB | 30 languages, and correcting a word by saying it again |
 | Qwen3 ASR 0.6B | 0.9 GB | the same languages with less memory |
 | Parakeet Ultra | 0.7 GB | 25 European languages; Finnish, Swedish and others Qwen is weak in |
 
 Cohere's languages are English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish,
-Chinese, Japanese, Korean, Vietnamese and Arabic. For others choose Qwen3 or Parakeet.
+Chinese, Japanese, Korean, Vietnamese and Arabic. For another on a processor choose it under Language; what is detected there is
+one of these.
 
 **Run on: Auto** uses a dedicated graphics card with 1.5 GB to spare beside the model, else half the
 processor's cores. Ten seconds of speech, on a Radeon RX 7900 XTX and on 8 processor cores, without a game
@@ -77,7 +79,7 @@ It lives in PetPlay as the submodule `mods/utilities/voice-typing`, and uses its
 
 ```sh
 deno task check
-deno test -A mods/utilities/voice-typing
+deno test -A mods/utilities/voice-typing   # VOICE_TYPING_ENGINE_TEST=1 also opens the engine
 deno task look up --mods=voice-typing --fresh
 ```
 

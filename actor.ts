@@ -50,7 +50,10 @@ const state = actorState({
   problem: null as string | null,
 });
 
-const chosenModels = () => modelsFor(state.config.model, state.config.device);
+const modelsOf = ({ model, device, language }: VoiceConfig) => modelsFor(model, device, language);
+const chosenModels = () => modelsOf(state.config);
+const sameModels = (a: VoiceConfig, b: VoiceConfig) =>
+  modelsOf(a).map(({ id }) => id).join() === modelsOf(b).map(({ id }) => id).join();
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const button = (shown: KeyboardButtonState) => void setKeyboardButton(BUTTON_ID, shown);
 
@@ -310,7 +313,8 @@ async function updateConfig(patch: Partial<VoiceConfig>): Promise<VoiceStatus> {
   } catch (error) {
     log.warning("settings not saved: {error}", { error: String(error) });
   }
-  if (before.model !== state.config.model || before.device !== state.config.device) {
+  // With the automatic model, the language has a say too.
+  if (before.device !== state.config.device || !sameModels(before, state.config)) {
     preparing?.abort();
     if (state.phase === "recording" || state.phase === "working") {
       finish();

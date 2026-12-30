@@ -26,6 +26,30 @@ const QWEN_LANGUAGES = [
   "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk",
 ];
 
+const QWEN: SpeechModel = {
+  id: "qwen3-asr-1.7b",
+  name: "Qwen3 ASR 1.7B",
+  hint: "2.2 GB, 30 languages, best at spoken corrections",
+  repo: "handy-computer/Qwen3-ASR-1.7B-gguf",
+  revision: "92282af1610a2db19d66f2bef1e260f5deca782d",
+  file: "Qwen3-ASR-1.7B-Q8_0.gguf",
+  size: 2185030624,
+  sha256: "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7",
+  languages: QWEN_LANGUAGES,
+};
+
+const QWEN_SMALL: SpeechModel = {
+  id: "qwen3-asr-0.6b",
+  name: "Qwen3 ASR 0.6B",
+  hint: "0.9 GB, 30 languages, lighter",
+  repo: "handy-computer/Qwen3-ASR-0.6B-gguf",
+  revision: "e4e16599b900eb0cb36e524514756bb92eb092b7",
+  file: "Qwen3-ASR-0.6B-Q8_0.gguf",
+  size: 850423456,
+  sha256: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
+  languages: QWEN_LANGUAGES,
+};
+
 // deno-fmt-ignore
 const COHERE_LANGUAGES = [
   "en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar",
@@ -56,34 +80,18 @@ const COHERE_NANO: SpeechModel = {
   quick: true,
 };
 
-/** Not one model: Cohere 2.0 on a graphics card with room for it, else its Nano. */
+/**
+ * Not one model: Qwen3 ASR 1.7B on a graphics card with room for it, for it alone mends a word when
+ * you say it again; else Cohere's Nano, which is quick on a processor, or for a language that one
+ * does not know the small Qwen3.
+ */
 export const AUTO_MODEL_ID = "auto";
 
 export const MODELS: readonly SpeechModel[] = [
+  QWEN,
+  QWEN_SMALL,
   COHERE,
   COHERE_NANO,
-  {
-    id: "qwen3-asr-1.7b",
-    name: "Qwen3 ASR 1.7B",
-    hint: "2.2 GB, 30 languages",
-    repo: "handy-computer/Qwen3-ASR-1.7B-gguf",
-    revision: "92282af1610a2db19d66f2bef1e260f5deca782d",
-    file: "Qwen3-ASR-1.7B-Q8_0.gguf",
-    size: 2185030624,
-    sha256: "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7",
-    languages: QWEN_LANGUAGES,
-  },
-  {
-    id: "qwen3-asr-0.6b",
-    name: "Qwen3 ASR 0.6B",
-    hint: "0.9 GB, 30 languages, lighter",
-    repo: "handy-computer/Qwen3-ASR-0.6B-gguf",
-    revision: "e4e16599b900eb0cb36e524514756bb92eb092b7",
-    file: "Qwen3-ASR-0.6B-Q8_0.gguf",
-    size: 850423456,
-    sha256: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
-    languages: QWEN_LANGUAGES,
-  },
   {
     id: "parakeet-ultra",
     name: "Parakeet Ultra",
@@ -101,11 +109,21 @@ export const MODELS: readonly SpeechModel[] = [
   },
 ];
 
+/** The languages to choose from with a choice of model. */
+export function languagesFor(id: string): readonly string[] {
+  return MODELS.find((model) => model.id === id)?.languages ?? QWEN_LANGUAGES;
+}
+
 /** What a choice of model means on `device`, the best first. The last also runs on a processor. */
-export function modelsFor(id: string, device: Device): readonly SpeechModel[] {
+export function modelsFor(
+  id: string,
+  device: Device,
+  language: string | null,
+): readonly SpeechModel[] {
   const chosen = MODELS.find((model) => model.id === id);
   if (chosen) return [chosen];
-  return device === "cpu" ? [COHERE_NANO] : device === "gpu" ? [COHERE] : [COHERE, COHERE_NANO];
+  const light = language === null || COHERE_LANGUAGES.includes(language) ? COHERE_NANO : QWEN_SMALL;
+  return device === "cpu" ? [light] : device === "gpu" ? [QWEN] : [QWEN, light];
 }
 
 export const ENGINE_VERSION = "0.6.0";

@@ -1,7 +1,8 @@
 import { assert, assertEquals } from "@std/assert";
 import { isSilent, level, quietestPoint, RATE, Recording } from "./audio.ts";
 import { DEFAULT_CONFIG, sanitizeConfig } from "./config.ts";
-import { tarFiles } from "./downloads.ts";
+import { install, tarFiles } from "./downloads.ts";
+import { graphicsMemory } from "./engine.ts";
 import { type Change, LiveText, words } from "./live.ts";
 import { enginePackage, modelsFor } from "./models.ts";
 import { unmutedInVrchat } from "./vrchat.ts";
@@ -264,16 +265,21 @@ Deno.test("settings from a file are checked", () => {
     muteVrchat: false,
   };
   assertEquals(sanitizeConfig(mine), mine as typeof DEFAULT_CONFIG);
-  assertEquals(sanitizeConfig({ model: "auto", language: "fi" }).language, null);
+  assertEquals(sanitizeConfig({ model: "auto", language: "fi" }).language, "fi");
+  assertEquals(sanitizeConfig({ model: "cohere-2", language: "fi" }).language, null);
   assertEquals(sanitizeConfig({ model: "auto", language: "ja" }).language, "ja");
   // Cantonese is one of Qwen's.
   assertEquals(sanitizeConfig({ ...mine, language: "yue" }).language, null);
 });
 
 Deno.test("the automatic model is Nano on a processor, and has it to fall back on", () => {
-  const ids = (id: string, device: "auto" | "gpu" | "cpu") => modelsFor(id, device).map((m) => m.id);
-  assertEquals(ids("auto", "auto"), ["cohere-2", "cohere-2-nano"]);
-  assertEquals(ids("auto", "gpu"), ["cohere-2"]);
+  const ids = (id: string, device: "auto" | "gpu" | "cpu", language: string | null = null) =>
+    modelsFor(id, device, language).map((m) => m.id);
+  assertEquals(ids("auto", "auto"), ["qwen3-asr-1.7b", "cohere-2-nano"]);
+  // Nano has no Finnish.
+  assertEquals(ids("auto", "auto", "fi"), ["qwen3-asr-1.7b", "qwen3-asr-0.6b"]);
+  assertEquals(ids("auto", "cpu", "ja"), ["cohere-2-nano"]);
+  assertEquals(ids("auto", "gpu"), ["qwen3-asr-1.7b"]);
   assertEquals(ids("auto", "cpu"), ["cohere-2-nano"]);
   assertEquals(ids("parakeet-ultra", "auto"), ["parakeet-ultra"]);
 });
@@ -301,4 +307,16 @@ Deno.test("only plain files of the package itself come out of an archive", () =>
   tar.set(entry("package/licenses/L", "x"), 2048);
   const files = [...tarFiles(tar)].map(({ name, data }) => [name, new TextDecoder().decode(data)]);
   assertEquals(files, [["a.so", "abc"]]);
+});
+
+// Downloads 20 MB, so only when asked to, as PetPlay's CI does on every system.
+Deno.test({
+  name: "the engine opens on this system",
+  ignore: !Deno.env.get("VOICE_TYPING_ENGINE_TEST"),
+  // It cannot be closed again.
+  sanitizeResources: false,
+  async fn() {
+    const { libraryDir } = await install([], AbortSignal.timeout(120_000), () => {});
+    assert(await graphicsMemory(libraryDir) >= 0);
+  },
 });

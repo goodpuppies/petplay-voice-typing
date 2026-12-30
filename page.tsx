@@ -9,7 +9,7 @@ import {
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 import { getAgentReplBaseUrl } from "@petplay/classes/utils.ts";
 import { DEFAULT_CONFIG, type Device, type VoiceConfig, type VoiceStatus } from "./config.ts";
-import { AUTO_MODEL_ID, MODELS, modelsFor } from "./models.ts";
+import { AUTO_MODEL_ID, languagesFor, MODELS, modelsFor } from "./models.ts";
 
 async function send(type: string, payload: unknown = null): Promise<VoiceStatus | null> {
   try {
@@ -77,12 +77,11 @@ export default function VoiceTypingPage(
     void send("UPDATECONFIG", patch).then(take);
   };
   const chosen = MODELS.find((m) => m.id === config.model);
-  const usable = modelsFor(config.model, config.device);
-  const model = usable[0]!;
+  const usable = modelsFor(config.model, config.device, config.language);
   const models = [AUTO_MODEL_ID, ...MODELS.map((m) => m.id)];
   const languages: (string | null)[] = [
     null,
-    ...[...model.languages].sort((a, b) =>
+    ...[...languagesFor(config.model)].sort((a, b) =>
       (languageNames.of(a) ?? a).localeCompare(languageNames.of(b) ?? b)
     ),
   ];
@@ -114,7 +113,7 @@ export default function VoiceTypingPage(
           />
         )}
       </SettingCell>
-      <SettingCell row={1} title="Model" hint={chosen?.hint ?? "Cohere 2.0 on the GPU, Cohere 2.0 Nano on the CPU"}>
+      <SettingCell row={1} title="Model" hint={chosen?.hint ?? `${usable.map((m) => m.name).join(" on the GPU, ")} on the ${config.device === "gpu" ? "GPU" : "CPU"}`}>
         <Cycler
           label={chosen?.name ?? "Automatic"}
           onPrevious={() => update({ model: step(models, config.model, -1) })}

@@ -70,9 +70,26 @@ function readString(pointer: Deno.PointerValue): string {
   return pointer === null ? "" : new Deno.UnsafePointerView(pointer).getCString();
 }
 
+/**
+ * Windows does not look for what `transcribe.dll` needs in the folder it is in, but takes a library
+ * of that name that is loaded already. In the order they need each other.
+ */
+function loadHelpers(libraryDir: string): void {
+  try {
+    Deno.dlopen(`${libraryDir}\\ggml-base.dll`, {});
+  } catch (error) {
+    // All it needs besides Windows itself.
+    throw new Error("it needs the Microsoft Visual C++ Redistributable (x64); install it and try again", {
+      cause: error,
+    });
+  }
+  Deno.dlopen(`${libraryDir}\\ggml.dll`, {});
+}
+
 /** The engine in the folder `libraryDir`, ready for use. */
 async function openLibrary(libraryDir: string) {
   const windows = Deno.build.os === "windows";
+  if (windows) loadHelpers(libraryDir);
   const file = windows ? "\\transcribe.dll" : "/libtranscribe.so";
   const { symbols: c } = Deno.dlopen(libraryDir + file, SYMBOLS);
 
