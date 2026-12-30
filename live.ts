@@ -52,6 +52,42 @@ const PAUSE_MARK = /[.,;:!?…。、，！？]\s*$/u;
 /** What is left dangling when a sentence ends with that. */
 const BEFORE_ENTER = /[\s,;:–—-]+$/u;
 
+/** Said for a mark. The model writes the mark, and often the words after it as well. */
+const SPOKEN_MARKS: [mark: string, words: string[]][] = [
+  ["!", ["exclamation", "mark"]],
+  ["!", ["exclamation", "point"]],
+  ["!", ["exclamation"]],
+  ["?", ["question", "mark"]],
+];
+
+/** The mark that `list` names at `at` in a sentence of its own, and in how many words. */
+function spokenMark(list: string[], at: number): { mark: string; length: number } | null {
+  for (const [mark, named] of SPOKEN_MARKS) {
+    const end = at + named.length;
+    if (!named.every((word, i) => plain(list[at + i] ?? "") === word)) continue;
+    if (end === list.length || PAUSE_MARK.test(list[end - 1]!)) return { mark, length: named.length };
+  }
+  return null;
+}
+
+/**
+ * `list` with only the marks where they were also written out: "Cool! Exclamation mark." is "Cool!".
+ * `before` is the word before the list.
+ */
+function withMarks(list: string[], before: string): string[] {
+  const out: string[] = [];
+  for (let at = 0; at < list.length; at++) {
+    const spoken = spokenMark(list, at);
+    const last = (out.at(-1) ?? before).trimEnd();
+    if (spoken && last.endsWith(spoken.mark)) at += spoken.length - 1;
+    else if (spoken && out.length > 0 && /[^.]\.$/.test(last)) {
+      out.push(out.pop()!.replace(".", spoken.mark));
+      at += spoken.length - 1;
+    } else out.push(list[at]!);
+  }
+  return out;
+}
+
 /** A comma, but not in a number such as 3,000. */
 const COMMA = /(?<!\p{N})[,،、，]|[,،、，](?!\p{N})/gu;
 const APOSTROPHE = /['’‘ʼ＇]/gu;
@@ -106,6 +142,8 @@ export class LiveText {
   #typed: string[] = [];
   /** How many of them came before Enter was last pressed, and can never change again. */
   #sent = 0;
+  /** The word before the piece, unless Enter was pressed after it. */
+  #before = "";
   /** How long the piece was when Enter was first heard at its end, if nothing followed since. */
   #enterSince: number | null = null;
   /** The piece is heard while it grows, so a pause shows by itself. */
@@ -131,10 +169,18 @@ export class LiveText {
    * `tail` after the cut, with which the next piece starts. `tailSeconds` is how long that is.
    */
   cut(whole: string, tail: string, seconds: number, tailSeconds: number): Change[] {
-    const after = words(tail).reverse();
+    let after = words(tail);
     if (after.length === 0) return this.finish(whole);
     const { changes, heard, length } = this.#hear(whole, seconds);
+    // The tail may start with the name of a mark that stands before the cut.
+    const spoken = spokenMark(after, 0);
+    if (spoken && !heard.some((word) => plain(word) === plain(after[0]!))) {
+      after = after.slice(spoken.length);
+    }
+    if (after.length === 0) return [...changes, ...this.finish(whole)];
+    after = withMarks(after, "").reverse();
     const kept = length - meeting(after, [...heard].reverse())[1];
+    this.#remember(Math.max(0, kept));
     this.#typed = this.#typed.slice(Math.max(0, kept));
     this.#sent = Math.max(0, this.#sent - Math.max(0, kept));
     if (this.#enterSince !== null) this.#enterSince -= seconds - tailSeconds;
@@ -143,18 +189,24 @@ export class LiveText {
 
   /** Takes what the model made of the whole piece, which is over. */
   finish(text: string): Change[] {
-    const { typed, slip } = this.#merge(this.#corrected(words(text)));
+    const { typed, slip } = this.#merge(this.#corrected(withMarks(words(text), this.#before)));
     const changes = this.#become(slip ? this.#typed : typed);
+    this.#remember(this.#typed.length);
     this.#typed = [];
     this.#sent = 0;
     this.#enterSince = null;
     return changes;
   }
 
+  /** The next piece starts after the first `kept` words of this one. */
+  #remember(kept: number): void {
+    if (kept > 0) this.#before = kept > this.#sent ? this.#typed[kept - 1] ?? "" : "";
+  }
+
   /** `length`: how many words the piece has now, with those kept back. */
   #hear(text: string, seconds: number): { changes: Change[]; heard: string[]; length: number } {
     this.#growing = true;
-    const now = words(text.replace(GUESSED_END, ""));
+    const now = withMarks(words(text.replace(GUESSED_END, "")), this.#before);
     const heard = this.#corrected(now);
     this.#passes.push(now.map(plain));
     if (this.#passes.length > PASSES) this.#passes.shift();

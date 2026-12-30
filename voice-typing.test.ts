@@ -174,6 +174,50 @@ Deno.test("live: a correction right after a cut is typed once", () => {
   assertEquals(finish("Pet play is great."), "the name of it is Pet play is great. ");
 });
 
+Deno.test("a mark that is said leaves only the mark", () => {
+  const whole = (heard: string) => screen(true).finish(heard);
+  // As Qwen3 ASR and Cohere's Nano heard them.
+  assertEquals(whole("That is so cool! Exclamation."), "That is so cool! ");
+  assertEquals(whole("That is so cool! Exclamation mark!"), "That is so cool! ");
+  assertEquals(whole("That is so cool. Exclamation mark."), "That is so cool! ");
+  assertEquals(whole("Cool! Exclamation point. See you."), "Cool! See you. ");
+  assertEquals(whole("Are you coming? Question mark. I am ready."), "Are you coming? I am ready. ");
+  assertEquals(whole("Cool! Exclamation mark. Press enter."), "Cool!⏎");
+  for (
+    const text of [
+      "You should put an exclamation mark at the end of that sentence. ",
+      "That was a good question mark. Thank you. ",
+      "Wow! Exclamation marks are fun. ",
+      "Wow! Exclamation mark is what it says. ",
+      "Wait... Exclamation. ",
+    ]
+  ) assertEquals(whole(text), text);
+  assertEquals(screen(false, true).finish("So cool. Exclamation mark."), "so cool! ");
+});
+
+Deno.test("live: a mark that is said leaves only the mark, also across a cut", () => {
+  const { hear, cut, finish } = screen(true);
+  assertEquals(hear("That is so cool."), "That is so cool");
+  assertEquals(hear("That is so cool exclamation."), "That is so cool exclamation");
+  assertEquals(hear("That is so cool! Exclamation."), "That is so cool!");
+  assertEquals(hear("That is so cool! Exclamation mark."), "That is so cool!");
+  assertEquals(
+    cut("That is so cool! Exclamation mark. See you.", "Exclamation mark. See you."),
+    "That is so cool! See you",
+  );
+  assertEquals(hear("Exclamation mark. See you tomorrow."), "That is so cool! See you tomorrow");
+  assertEquals(finish("Exclamation mark. See you tomorrow."), "That is so cool! See you tomorrow. ");
+  // Heard in whole pieces.
+  const other = screen();
+  other.finish("Are you coming?");
+  assertEquals(other.finish("Question mark. I am."), "Are you coming? I am. ");
+  // The cut is before the last words, and nothing but the name follows it.
+  const third = screen();
+  third.hear("Cool! Exclamation mark");
+  assertEquals(third.cut("Cool! Exclamation mark.", "Exclamation mark."), "Cool! ");
+  assertEquals(third.hear("Exclamation mark. Bye"), "Cool! Bye");
+});
+
 Deno.test("live: what is meant twice stays twice", () => {
   for (
     const [first, both] of [

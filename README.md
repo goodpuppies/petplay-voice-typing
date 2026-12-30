@@ -14,6 +14,8 @@ It ships with PetPlay, turned off: Settings → Mods → Voice Typing.
 - Say a word again to correct it: "bed play, pet play" becomes "pet play", while the words appear as
   you talk. What was understood the same from the start, as in "very, very good", stays twice. Qwen3 understands
   this best; the other models mostly type both words.
+- Say "exclamation mark" or "question mark" after a sentence to end it with one. The words themselves
+  are left out when the model writes them too.
 - Nothing presses Enter for you, unless you turn on **Press Enter by voice** in the settings: then
   saying "press enter" or "enter press" and pausing does, and it is not typed. When you go on
   talking, as in "press enter to continue", it is text like any other.
