@@ -94,7 +94,7 @@ const BUFFERS = 8;
 const POLL_MS = 30;
 
 function openWaveIn(onSound: OnSound, onFailure: OnFailure): Microphone {
-  const { symbols: winmm, close } = Deno.dlopen("winmm.dll", {
+  const library = Deno.dlopen("winmm.dll", {
     waveInOpen: {
       parameters: ["buffer", "u32", "buffer", "usize", "usize", "u32"],
       result: "u32",
@@ -106,6 +106,7 @@ function openWaveIn(onSound: OnSound, onFailure: OnFailure): Microphone {
     waveInReset: { parameters: ["pointer"], result: "u32" },
     waveInClose: { parameters: ["pointer"], result: "u32" },
   });
+  const { symbols: winmm } = library;
   // WAVEFORMATEX: 16-bit PCM, mono.
   const format = new DataView(new ArrayBuffer(18));
   format.setUint16(0, 1, true);
@@ -117,7 +118,7 @@ function openWaveIn(onSound: OnSound, onFailure: OnFailure): Microphone {
   const out = new BigUint64Array(1);
   const status = winmm.waveInOpen(out, WAVE_MAPPER, new Uint8Array(format.buffer), 0n, 0n, 0);
   if (status !== 0) {
-    close();
+    library.close();
     throw new Error(
       `the microphone did not open (${status}): check Windows' default input device, and that ` +
         "desktop apps may use the microphone",
@@ -163,7 +164,7 @@ function openWaveIn(onSound: OnSound, onFailure: OnFailure): Microphone {
       take(false);
       for (const { header } of buffers) winmm.waveInUnprepareHeader(device, header, HEADER_SIZE);
       winmm.waveInClose(device);
-      close();
+      library.close();
       return Promise.resolve();
     },
   };

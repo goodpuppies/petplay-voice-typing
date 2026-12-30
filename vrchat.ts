@@ -23,8 +23,11 @@ const CONFIRM_MS = 600;
 const WATCH_MS = 200;
 /** After a press that did nothing, or that VRChat has yet to tell about: a second one would undo it. */
 const RETRY_MS = 1_000;
-/** VRChat tells of the avatar many times a second, but not while a world loads. */
-const LOADING_MS = 1_000;
+/**
+ * VRChat tells of the avatar all the time, if only every few seconds when it stands still, but not
+ * while a world loads. A press in the first moments of that does nothing, and is tried again.
+ */
+const LOADING_MS = 5_000;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function askLink(): Promise<Link["osc"]> {

@@ -4,6 +4,7 @@ import { DEFAULT_CONFIG, sanitizeConfig } from "./config.ts";
 import { install, tarFiles } from "./downloads.ts";
 import { graphicsMemory } from "./engine.ts";
 import { type Change, LiveText, words } from "./live.ts";
+import { openMicrophone } from "./microphone.ts";
 import { enginePackage, modelsFor } from "./models.ts";
 import { type Game, VrchatMute } from "./vrchat.ts";
 
@@ -429,5 +430,19 @@ Deno.test({
   async fn() {
     const { libraryDir } = await install([], AbortSignal.timeout(120_000), () => {});
     assert(await graphicsMemory(libraryDir) >= 0);
+  },
+});
+
+Deno.test({
+  name: "the Windows microphone opens and closes, or says why not",
+  ignore: Deno.build.os !== "windows",
+  async fn() {
+    try {
+      const microphone = await openMicrophone(() => {}, () => {});
+      await microphone.stop();
+    } catch (error) {
+      // As on a CI machine, which has none.
+      assert((error as Error).message.includes("the microphone did not open"), String(error));
+    }
   },
 });
