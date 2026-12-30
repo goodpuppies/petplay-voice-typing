@@ -1,13 +1,18 @@
 /**
  * Mutes the user in VRChat while they dictate, so the room does not hear it, and notices when they
- * unmute themselves to talk to it. Through the VRChat
- * mod's link (`vrchatLink`), which knows where VRChat listens; without it nothing is muted.
+ * unmute themselves to talk to it. Through the VRChat mod's link (`vrchatLink`), which knows where
+ * VRChat listens; without it nothing is muted.
  */
 import { encodeOscMessage } from "@petplay/classes/oscQuery/osc.ts";
 import { PostMan } from "@petplay/submodules/stageforge/mod.ts";
 
 type Link = {
-  osc: { connected: boolean; targetHttpPort: number | null; targetOscPort: number } | null;
+  osc: {
+    connected: boolean;
+    targetHttpPort: number | null;
+    targetOscPort: number;
+    lastPacketAgeMs: number | null;
+  } | null;
 };
 type Ports = { http: number; osc: number };
 
@@ -16,17 +21,40 @@ const HOST = "127.0.0.1";
 const PRESS_MS = 80;
 const CONFIRM_MS = 600;
 const WATCH_MS = 200;
+/** After a press that did nothing, or that VRChat has yet to tell about: a second one would undo it. */
+const RETRY_MS = 1_000;
+/** VRChat tells of the avatar many times a second, but not while a world loads. */
+const LOADING_MS = 1_000;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function vrchat(): Promise<Ports | null> {
+async function askLink(): Promise<Link["osc"]> {
   const link = await PostMan.find("vrchatLink");
   if (!link) return null;
   const { osc } = await PostMan.PostMessage(
     { target: link, type: "__HEALTH__", payload: null },
     true,
   ) as Link;
-  if (!osc?.connected || osc.targetHttpPort == null) return null;
-  return { http: osc.targetHttpPort, osc: osc.targetOscPort };
+  return osc?.connected ? osc : null;
+}
+
+/** The running VRChat. */
+export type Game = {
+  /** Null when it does not say. */
+  isMuted(): Promise<boolean | null>;
+  /** In a world. While one loads it ignores the voice button, and what it says may be old. */
+  isInWorld(): Promise<boolean>;
+  pressVoice(): Promise<void>;
+};
+
+async function vrchat(): Promise<Game | null> {
+  const osc = await askLink();
+  if (osc?.targetHttpPort == null) return null;
+  const ports = { http: osc.targetHttpPort, osc: osc.targetOscPort };
+  return {
+    isMuted: () => isMuted(ports),
+    isInWorld: async () => ((await askLink())?.lastPacketAgeMs ?? Infinity) < LOADING_MS,
+    pressVoice: () => pressVoice(ports),
+  };
 }
 
 async function isMuted({ http }: Ports): Promise<boolean | null> {
@@ -58,36 +86,85 @@ async function pressVoice({ osc }: Ports): Promise<void> {
   }
 }
 
-/** Mutes, if VRChat runs and the user is not muted. Returns the way back, or null. */
-export async function muteInVrchat(): Promise<(() => Promise<void>) | null> {
-  const ports = await vrchat();
-  if (!ports || await isMuted(ports) !== false) return null;
-  await pressVoice(ports);
-  for (let waited = 0; waited < CONFIRM_MS; waited += 100) {
-    if (await isMuted(ports)) {
-      return async () => {
-        // Whoever unmuted themselves meanwhile stays unmuted.
-        if (await isMuted(ports)) await pressVoice(ports);
-      };
-    }
-    await wait(100);
-  }
-  return null;
-}
+/** One for all recordings, for the next may start before the last has unmuted. */
+export class VrchatMute {
+  /** While recording. */
+  #recording: { mute: boolean; onUnmuted: () => void } | null = null;
+  /** The user was muted since the recording started. */
+  #muted = false;
+  /** Muted by us, so it is ours to undo. */
+  #ours = false;
+  #running: Promise<void> | null = null;
 
-/** Waits until the user, muted by whomever, is unmuted. False once `signal` ends the wait. */
-export async function unmutedInVrchat(
-  signal: AbortSignal,
-  find: () => Promise<Ports | null> = vrchat,
-): Promise<boolean> {
-  const ports = await find();
-  let muted = false;
-  while (ports && !signal.aborted) {
-    const now = await isMuted(ports);
-    if (signal.aborted) break;
-    if (muted && now === false) return true;
-    muted = now ?? muted;
-    await wait(WATCH_MS);
+  constructor(private readonly find: () => Promise<Game | null> = vrchat) {}
+
+  /**
+   * A recording starts: mutes the user if `mute`, once they are in a world. `onUnmuted` is called
+   * when they, muted by whomever, unmute themselves.
+   */
+  start(mute: boolean, onUnmuted: () => void): void {
+    this.#recording = { mute, onUnmuted };
+    this.#muted = this.#ours;
+    this.#running ??= this.#run();
   }
-  return false;
+
+  /** The recording is over. Resolves when the user is as they were. */
+  async stop(): Promise<void> {
+    this.#recording = null;
+    await this.#running;
+  }
+
+  async #run(): Promise<void> {
+    let game: Game | null = null;
+    while (this.#recording || this.#ours) {
+      let pause: number | null = null;
+      try {
+        game ??= await this.find();
+        // VRChat is gone, and starts as the user has set it.
+        if (!game) this.#ours = false;
+        else pause = await this.#step(game);
+      } catch {
+        // The VRChat mod restarts.
+      }
+      // It may have started again, on other ports.
+      if (pause === null) game = null;
+      await wait(pause ?? RETRY_MS);
+    }
+    this.#running = null;
+  }
+
+  /** Returns how long to wait for the next, or null if VRChat does not answer. */
+  async #step(game: Game): Promise<number | null> {
+    const muted = await game.isMuted();
+    const recording = this.#recording;
+    if (muted === null) return null;
+    if (recording && muted) {
+      this.#muted = true;
+      return WATCH_MS;
+    }
+    if (recording && !this.#muted && !recording.mute) return WATCH_MS;
+    if (!await game.isInWorld()) return WATCH_MS;
+    if (!muted && (this.#muted || !recording)) {
+      // Not for a moment only, as when an avatar loads.
+      await wait(WATCH_MS);
+      if (await game.isMuted() !== false || !await game.isInWorld()) return WATCH_MS;
+      this.#ours = this.#muted = false;
+      if (recording && recording === this.#recording) {
+        this.#recording = null;
+        recording.onUnmuted();
+      }
+      return 0;
+    }
+    // Ended or started anew meanwhile.
+    if (recording !== this.#recording) return 0;
+    await game.pressVoice();
+    for (let waited = 0; waited < CONFIRM_MS; waited += 100) {
+      if (await game.isMuted() === !muted) {
+        this.#ours = this.#muted = !muted;
+        return 0;
+      }
+      await wait(100);
+    }
+    return RETRY_MS;
+  }
 }

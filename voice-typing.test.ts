@@ -5,7 +5,7 @@ import { install, tarFiles } from "./downloads.ts";
 import { graphicsMemory } from "./engine.ts";
 import { type Change, LiveText, words } from "./live.ts";
 import { enginePackage, modelsFor } from "./models.ts";
-import { unmutedInVrchat } from "./vrchat.ts";
+import { type Game, VrchatMute } from "./vrchat.ts";
 
 /** Noise as loud as speech, with silence between `from` and `to` seconds. */
 function speech(seconds: number, from: number, to: number): Float32Array<ArrayBuffer> {
@@ -273,27 +273,94 @@ Deno.test("silence is told from speech", () => {
   assertEquals(quietestPoint(new Float32Array(100), 0, 100), 50);
 });
 
-Deno.test("unmuting in VRChat is noticed, but not being unmuted all along", async () => {
-  let answers: (boolean | null)[] = [];
-  let asked = 0;
-  const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, () => {
-    const muted = answers[Math.min(asked++, answers.length - 1)];
-    return muted === null ? new Response("", { status: 500 }) : Response.json({ VALUE: [muted] });
-  });
-  const ports = () => Promise.resolve({ http: server.addr.port, osc: 0 });
-  const watch = (says: (boolean | null)[]) => {
-    [answers, asked] = [says, 0];
-    return unmutedInVrchat(AbortSignal.timeout(1_100), ports);
+/** A VRChat that ignores its voice button while it loads, and `mute` that uses it. */
+function vrchat(muted: boolean, inWorld = true) {
+  const game = { muted, inWorld, presses: 0, unmuted: 0 };
+  const api: Game = {
+    isMuted: () => Promise.resolve(game.muted),
+    isInWorld: () => Promise.resolve(game.inWorld),
+    pressVoice: () => {
+      game.presses++;
+      if (game.inWorld) game.muted = !game.muted;
+      return Promise.resolve();
+    },
   };
-  try {
-    // Unmuted until our own muting takes hold, and one failed answer.
-    assertEquals(await watch([false, true, null, false]), true);
-    assertEquals(await watch([false]), false);
-    assertEquals(await watch([true, null]), false);
-    assertEquals(await unmutedInVrchat(AbortSignal.timeout(100), () => Promise.resolve(null)), false);
-  } finally {
-    await server.shutdown();
-  }
+  const mute = new VrchatMute(() => Promise.resolve(api));
+  return { game, mute, start: (on = true) => mute.start(on, () => game.unmuted++) };
+}
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+Deno.test("VRChat is muted while recording, and only then", async () => {
+  const { game, mute, start } = vrchat(false);
+  start();
+  await pause(300);
+  assertEquals(game, { muted: true, inWorld: true, presses: 1, unmuted: 0 });
+  await mute.stop();
+  assertEquals(game, { muted: false, inWorld: true, presses: 2, unmuted: 0 });
+  // Muted before: left so.
+  game.muted = true;
+  start();
+  await pause(300);
+  await mute.stop();
+  assertEquals(game, { muted: true, inWorld: true, presses: 2, unmuted: 0 });
+});
+
+Deno.test("a recording started while a world loads is muted in the world", async () => {
+  const { game, mute, start } = vrchat(false, false);
+  start();
+  await pause(500);
+  assertEquals(game.presses, 0);
+  game.inWorld = true;
+  await pause(500);
+  assertEquals(game.muted, true);
+  // Ended while the next world loads: unmuted there.
+  game.inWorld = false;
+  const stopped = mute.stop();
+  await pause(500);
+  assertEquals(game.muted, true);
+  game.inWorld = true;
+  await stopped;
+  assertEquals(game, { muted: false, inWorld: true, presses: 2, unmuted: 0 });
+});
+
+Deno.test("a recording started before the last has unmuted stays muted, and unmutes at its end", async () => {
+  const { game, mute, start } = vrchat(false);
+  start();
+  await pause(300);
+  game.inWorld = false;
+  void mute.stop();
+  await pause(300);
+  start();
+  game.inWorld = true;
+  await pause(600);
+  assertEquals(game, { muted: true, inWorld: true, presses: 1, unmuted: 0 });
+  await mute.stop();
+  assertEquals(game.muted, false);
+});
+
+Deno.test("unmuting in VRChat is noticed, but not being unmuted all along", async () => {
+  const { game, mute, start } = vrchat(false);
+  start();
+  await pause(300);
+  game.muted = false;
+  await pause(700);
+  assertEquals(game.unmuted, 1);
+  await mute.stop();
+  assertEquals(game, { muted: false, inWorld: true, presses: 1, unmuted: 1 });
+  // Told not to mute.
+  start(false);
+  await pause(500);
+  assertEquals([game.unmuted, game.presses], [1, 1]);
+  game.muted = true;
+  await pause(300);
+  // What it says while a world loads does not count.
+  game.muted = game.inWorld = false;
+  await pause(600);
+  assertEquals(game.unmuted, 1);
+  game.inWorld = true;
+  await pause(600);
+  assertEquals([game.unmuted, game.presses], [2, 1]);
+  await mute.stop();
 });
 
 Deno.test("settings from a file are checked", () => {

@@ -15,7 +15,7 @@ import { BUTTON_ID, sanitizeConfig, type VoiceConfig, type VoiceStatus } from ".
 import { install, looksInstalled } from "./downloads.ts";
 import { modelsFor } from "./models.ts";
 import { type FromWorker, LINE_MARK, type ToWorker, type WorkerOptions } from "./protocol.ts";
-import { muteInVrchat, unmutedInVrchat } from "./vrchat.ts";
+import { VrchatMute } from "./vrchat.ts";
 
 initLogging({ actor: "voiceTyping" });
 const log = getPetplayLogger(["voiceTyping"]);
@@ -182,11 +182,8 @@ let pressedAt = 0;
 let startedAt = 0;
 let listenedMs = 0;
 let limit: ReturnType<typeof setTimeout> | undefined;
-/** The way back from muting, in order: a short dictation can end before VRChat has muted. */
-let unmute: Promise<(() => Promise<void>) | null> = Promise.resolve(null);
+const vrchatMute = new VrchatMute();
 let preparing: AbortController | null = null;
-/** Ends the watch for the user unmuting themselves. */
-let listening: AbortController | null = null;
 
 async function begin(input?: string): Promise<void> {
   if (state.phase !== "idle") return;
@@ -200,40 +197,24 @@ async function begin(input?: string): Promise<void> {
   show("recording");
   startedAt = performance.now();
   limit = setTimeout(end, LONGEST_MS);
-  // A recording from a file says nothing aloud.
-  if (state.config.muteVrchat && input == null) {
-    unmute = unmute.then(() => muteInVrchat()).catch(() => null);
-  }
-  if (input == null) {
-    listening?.abort();
-    const { signal } = listening = new AbortController();
-    // Who unmutes talks to the room, not to the keyboard.
-    void unmutedInVrchat(signal).then((unmuted) => unmuted && end()).catch(() => {});
-  }
+  // A recording from a file says nothing aloud. Who unmutes talks to the room, not to the keyboard.
+  if (input == null) vrchatMute.start(state.config.muteVrchat, end);
 }
 
 function end(): void {
   if (state.phase !== "recording") return;
   show("working");
   listenedMs = performance.now() - startedAt;
-  listening?.abort();
   clearTimeout(limit);
   worker?.send({ do: "stop" });
-  restoreVoice();
-}
-
-function restoreVoice(): Promise<void> {
-  const restoring = unmute.then((restore) => restore?.()).catch(() => {});
-  unmute = restoring.then(() => null);
-  return restoring;
+  void vrchatMute.stop();
 }
 
 /** After a recording, however it went. */
 function finish(): void {
-  listening?.abort();
   clearTimeout(limit);
   clearTimeout(unloadTimer);
-  void restoreVoice();
+  void vrchatMute.stop();
   unloadTimer = setTimeout(stopWorker, UNLOAD_MS);
 }
 
@@ -361,10 +342,13 @@ new PostMan(
     },
     __SHUTDOWN__: async () => {
       preparing?.abort();
-      listening?.abort();
       clearTimeout(limit);
       stopWorker();
-      await restoreVoice();
+      // Not for as long as a world may take to load.
+      await Promise.race([
+        vrchatMute.stop(),
+        new Promise((resolve) => setTimeout(resolve, 1_500)),
+      ]);
     },
   } as const,
 );
