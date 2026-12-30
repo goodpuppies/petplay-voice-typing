@@ -3,7 +3,7 @@ import { isSilent, level, quietestPoint, RATE, Recording } from "./audio.ts";
 import { DEFAULT_CONFIG, sanitizeConfig } from "./config.ts";
 import { tarFiles } from "./downloads.ts";
 import { type Change, LiveText, words } from "./live.ts";
-import { enginePackage } from "./models.ts";
+import { enginePackage, modelsFor } from "./models.ts";
 import { unmutedInVrchat } from "./vrchat.ts";
 
 /** Noise as loud as speech, with silence between `from` and `to` seconds. */
@@ -264,8 +264,18 @@ Deno.test("settings from a file are checked", () => {
     muteVrchat: false,
   };
   assertEquals(sanitizeConfig(mine), mine as typeof DEFAULT_CONFIG);
+  assertEquals(sanitizeConfig({ model: "auto", language: "fi" }).language, null);
+  assertEquals(sanitizeConfig({ model: "auto", language: "ja" }).language, "ja");
   // Cantonese is one of Qwen's.
   assertEquals(sanitizeConfig({ ...mine, language: "yue" }).language, null);
+});
+
+Deno.test("the automatic model is Nano on a processor, and has it to fall back on", () => {
+  const ids = (id: string, device: "auto" | "gpu" | "cpu") => modelsFor(id, device).map((m) => m.id);
+  assertEquals(ids("auto", "auto"), ["cohere-2", "cohere-2-nano"]);
+  assertEquals(ids("auto", "gpu"), ["cohere-2"]);
+  assertEquals(ids("auto", "cpu"), ["cohere-2-nano"]);
+  assertEquals(ids("parakeet-ultra", "auto"), ["parakeet-ultra"]);
 });
 
 Deno.test("the engine's package has a hash on every system PetPlay runs on", () => {

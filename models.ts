@@ -3,6 +3,8 @@
  * transcribe.cpp, MIT) and the speech models (GGUF files on Hugging Face). To move to a newer engine,
  * change its version and hashes here and check `engine.ts` against its `transcribe.h`.
  */
+import type { Device } from "./config.ts";
+
 export type SpeechModel = {
   id: string;
   name: string;
@@ -14,6 +16,8 @@ export type SpeechModel = {
   size: number;
   sha256: string;
   languages: readonly string[];
+  /** Fast enough on a processor to type while you still talk. */
+  quick?: boolean;
 };
 
 // deno-fmt-ignore
@@ -22,13 +26,46 @@ const QWEN_LANGUAGES = [
   "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk",
 ];
 
-export const DEFAULT_MODEL_ID = "qwen3-asr-1.7b";
+// deno-fmt-ignore
+const COHERE_LANGUAGES = [
+  "en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar",
+];
+
+const COHERE: SpeechModel = {
+  id: "cohere-2",
+  name: "Cohere 2.0",
+  hint: "2.4 GB, 14 languages, the most accurate",
+  repo: "handy-computer/cohere-transcribe-2.0-gguf",
+  revision: "c5ee570b152bafdede71a08da15a10526d889209",
+  file: "cohere-transcribe-2.0-Q8_0.gguf",
+  size: 2352361856,
+  sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca",
+  languages: COHERE_LANGUAGES,
+};
+
+const COHERE_NANO: SpeechModel = {
+  id: "cohere-2-nano",
+  name: "Cohere 2.0 Nano",
+  hint: "0.5 GB, 14 languages, the fastest",
+  repo: "handy-computer/cohere-transcribe-2.0-nano-gguf",
+  revision: "e964315c3683c5c767418452ccce0819f455ac11",
+  file: "cohere-transcribe-2.0-nano-Q8_0.gguf",
+  size: 527797280,
+  sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+  languages: COHERE_LANGUAGES,
+  quick: true,
+};
+
+/** Not one model: Cohere 2.0 on a graphics card with room for it, else its Nano. */
+export const AUTO_MODEL_ID = "auto";
 
 export const MODELS: readonly SpeechModel[] = [
+  COHERE,
+  COHERE_NANO,
   {
-    id: DEFAULT_MODEL_ID,
+    id: "qwen3-asr-1.7b",
     name: "Qwen3 ASR 1.7B",
-    hint: "2.2 GB, 30 languages, the most accurate",
+    hint: "2.2 GB, 30 languages",
     repo: "handy-computer/Qwen3-ASR-1.7B-gguf",
     revision: "92282af1610a2db19d66f2bef1e260f5deca782d",
     file: "Qwen3-ASR-1.7B-Q8_0.gguf",
@@ -50,7 +87,7 @@ export const MODELS: readonly SpeechModel[] = [
   {
     id: "parakeet-ultra",
     name: "Parakeet Ultra",
-    hint: "0.7 GB, 25 European languages, fast, best Finnish",
+    hint: "0.7 GB, 25 European languages, best Finnish",
     repo: "handy-computer/parakeet-ultra-gguf",
     revision: "39eeb55181f0d354fd934f06e92fd8d5037fed8e",
     file: "parakeet-ultra-Q8_0.gguf",
@@ -63,6 +100,13 @@ export const MODELS: readonly SpeechModel[] = [
     ],
   },
 ];
+
+/** What a choice of model means on `device`, the best first. The last also runs on a processor. */
+export function modelsFor(id: string, device: Device): readonly SpeechModel[] {
+  const chosen = MODELS.find((model) => model.id === id);
+  if (chosen) return [chosen];
+  return device === "cpu" ? [COHERE_NANO] : device === "gpu" ? [COHERE] : [COHERE, COHERE_NANO];
+}
 
 export const ENGINE_VERSION = "0.6.0";
 

@@ -20,11 +20,11 @@ const threads = Math.max(2, Math.floor(navigator.hardwareConcurrency / 2));
 
 const engine: Promise<Engine> = openEngine({ ...options, threads });
 engine.then(
-  ({ backend }) => send({ is: "loaded", backend }),
+  ({ backend, model }) => send({ is: "loaded", backend, model: model.name }),
   (error) => send({ is: "error", message: messageOf(error), fatal: true }),
 );
 
-/** Between two listens to the same piece: at least this, and most of the time leaves the GPU free. */
+/** Between two listens to the same piece: at least this, and most of the time leaves the GPU or processor free. */
 const LIVE_PAUSE_MS = 300;
 const LIVE_PAUSE_PER_PASS = 2;
 /** Less than this is only guessed at. */
@@ -78,9 +78,10 @@ function sendWords(from: Session, changes: Change[]): void {
   }
 }
 
-/** Listens again and again to the piece being spoken. Only a graphics card is fast enough. */
+/** Listens again and again to the piece being spoken, if the model is fast enough where it runs. */
 async function listenLive(to: Session): Promise<void> {
-  if ((await engine).backend.toLowerCase() === "cpu") return;
+  const { backend, model } = await engine;
+  if (backend.toLowerCase() === "cpu" && !model.quick) return;
   to.growing = true;
   let pause = LIVE_PAUSE_MS;
   while (session === to) {

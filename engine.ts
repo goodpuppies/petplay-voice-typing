@@ -7,6 +7,7 @@
  */
 
 import type { Device } from "./config.ts";
+import type { ModelFile } from "./protocol.ts";
 
 const SYMBOLS = {
   transcribe_version: { parameters: [], result: "pointer" },
@@ -56,6 +57,7 @@ export type Transcript = { text: string; language: string };
 export type Engine = {
   /** What it runs on, as the engine names it. */
   readonly backend: string;
+  readonly model: ModelFile;
   /** 16 kHz mono. `language` is a code such as `fi`; without one the model detects it. */
   transcribe(pcm: Float32Array<ArrayBuffer>, language?: string): Promise<Transcript>;
 };
@@ -68,17 +70,11 @@ function readString(pointer: Deno.PointerValue): string {
   return pointer === null ? "" : new Deno.UnsafePointerView(pointer).getCString();
 }
 
-export async function openEngine(options: {
-  /** The folder with the engine's libraries. */
-  libraryDir: string;
-  modelPath: string;
-  modelSize: number;
-  device: Device;
-  threads: number;
-}): Promise<Engine> {
+/** The engine in the folder `libraryDir`, ready for use. */
+async function openLibrary(libraryDir: string) {
   const windows = Deno.build.os === "windows";
   const file = windows ? "\\transcribe.dll" : "/libtranscribe.so";
-  const { symbols: c } = Deno.dlopen(options.libraryDir + file, SYMBOLS);
+  const { symbols: c } = Deno.dlopen(libraryDir + file, SYMBOLS);
 
   const version = readString(c.transcribe_version());
   if (version !== VERSION) throw new Error(`speech engine is ${version}, expected ${VERSION}`);
@@ -94,14 +90,11 @@ export async function openEngine(options: {
     }
   };
 
-  check(
-    await c.transcribe_init_backends(cString(options.libraryDir)),
-    "starting the speech engine",
-  );
+  check(await c.transcribe_init_backends(cString(libraryDir)), "starting the speech engine");
 
-  /** A dedicated graphics card, if the model should go there. */
-  const graphicsCard = (): Deno.PointerValue => {
-    if (options.device === "cpu") return null;
+  /** The dedicated graphics cards, and their memory in bytes. */
+  const graphicsCards = () => {
+    const cards: { device: Deno.PointerValue; total: number; free: number }[] = [];
     for (let i = 0; i < c.transcribe_device_count(); i++) {
       const device = c.transcribe_device_get(i);
       const info = new Uint8Array(DEVICE_INFO.size);
@@ -109,24 +102,56 @@ export async function openEngine(options: {
       if (c.transcribe_device_get_info(device, info) !== 0) continue;
       const view = new DataView(info.buffer);
       if (view.getInt32(56, true) !== DEDICATED_GPU) continue;
-      const free = Number(view.getBigUint64(48, true));
-      if (options.device === "gpu" || free > options.modelSize + GPU_HEADROOM) return device;
+      cards.push({
+        device,
+        total: Number(view.getBigUint64(40, true)),
+        free: Number(view.getBigUint64(48, true)),
+      });
     }
-    return null;
+    return cards;
   };
-  const loadOn = async (device: Deno.PointerValue) => {
+  return { c, check, graphicsCards };
+}
+
+/** The memory of the largest dedicated graphics card in bytes, 0 without one. */
+export async function graphicsMemory(libraryDir: string): Promise<number> {
+  const { graphicsCards } = await openLibrary(libraryDir);
+  return Math.max(0, ...graphicsCards().map(({ total }) => total));
+}
+
+export async function openEngine(options: {
+  /** The folder with the engine's libraries. */
+  libraryDir: string;
+  /** The best first: the first that a graphics card has room for, else the last on the processor. */
+  models: ModelFile[];
+  device: Device;
+  threads: number;
+}): Promise<Engine> {
+  const { c, check, graphicsCards } = await openLibrary(options.libraryDir);
+  const last = options.models.at(-1)!;
+
+  const choose = (): { file: ModelFile; device: Deno.PointerValue } => {
+    const cards = options.device === "cpu" ? [] : graphicsCards();
+    for (const file of options.models) {
+      for (const { device, free } of cards) {
+        if (options.device === "gpu" || free > file.size + GPU_HEADROOM) return { file, device };
+      }
+    }
+    return { file: last, device: null };
+  };
+  const loadOn = async (file: ModelFile, device: Deno.PointerValue) => {
     const params = new Uint8Array(MODEL_LOAD_PARAMS.size);
     c.transcribe_model_load_params_init(params);
     const view = new DataView(params.buffer);
     if (device) view.setBigUint64(16, BigInt(Deno.UnsafePointer.value(device)), true);
     else view.setInt32(8, BACKEND_CPU, true);
     const out = new BigUint64Array(1);
-    const status = await c.transcribe_model_load_file(cString(options.modelPath), params, out);
-    return { status, model: Deno.UnsafePointer.create(out[0]) };
+    const status = await c.transcribe_model_load_file(cString(file.path), params, out);
+    return { status, file, model: Deno.UnsafePointer.create(out[0]) };
   };
-  const card = graphicsCard();
-  let loaded = await loadOn(card);
-  if (loaded.status !== 0 && card) loaded = await loadOn(null);
+  const { file, device } = choose();
+  let loaded = await loadOn(file, device);
+  if (loaded.status !== 0 && device) loaded = await loadOn(last, null);
   check(loaded.status, "loading the speech model");
   const { model } = loaded;
 
@@ -136,6 +161,7 @@ export async function openEngine(options: {
 
   return {
     backend: readString(c.transcribe_model_backend(model)),
+    model: loaded.file,
     async transcribe(pcm, language) {
       const slot = new BigUint64Array(1);
       check(c.transcribe_session_init(model, session, slot), "starting to transcribe");

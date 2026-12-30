@@ -2,12 +2,16 @@
 import { createHash } from "node:crypto";
 import { basename, dirname, join } from "@std/path";
 import { dataDir } from "@petplay/classes/appPaths.ts";
+import { childProcessArgs } from "@petplay/classes/childModule.ts";
 import { ENGINE_VERSION, enginePackage, type SpeechModel } from "./models.ts";
+import { LINE_MARK, type ModelFile } from "./protocol.ts";
 
 /** No data for this long: the connection is dead, whatever it says. */
 const STALL_MS = 30_000;
 const ATTEMPTS = 5;
 const RETRY_MS = 3_000;
+/** A smaller card never has room for the large model beside VRChat. */
+const LARGE_MODEL_CARD = 7.5 * 1024 ** 3;
 
 const root = () => join(dataDir(), "voice-typing");
 const exists = (path: string) => Deno.stat(path).then(() => true, () => false);
@@ -160,36 +164,95 @@ async function verified(model: SpeechModel, path: string): Promise<boolean> {
   return true;
 }
 
-export type Installed = { libraryDir: string; modelPath: string };
-
-/** Whether nothing would have to be downloaded, by file sizes alone. */
-export async function looksInstalled(model: SpeechModel): Promise<boolean> {
-  if (!enginePackage() || !await exists(engineDir())) return false;
+async function looksPresent(model: SpeechModel): Promise<boolean> {
   for (const path of modelPaths(model)) {
     if ((await Deno.stat(path).catch(() => null))?.size === model.size) return true;
   }
   return false;
 }
 
+/** The graphics card's memory, asked for once and kept in this file. */
+const cardRecord = () => join(root(), "graphics-memory.json");
+
+/** Null when nobody has asked yet. */
+const knownCard = (): Promise<number | null> =>
+  Deno.readTextFile(cardRecord()).then((text) => Number(JSON.parse(text))).catch(() => null);
+
+async function askCard(libraryDir: string): Promise<number> {
+  const known = await knownCard();
+  if (known !== null) return known;
+  const { stdout } = await new Deno.Command(Deno.execPath(), {
+    args: childProcessArgs(new URL("./probe.ts", import.meta.url), [libraryDir]),
+    stdin: "null",
+    stderr: "null",
+  }).output();
+  const line = new TextDecoder().decode(stdout).split("\n").find((l) => l.startsWith(LINE_MARK));
+  // It crashed. The engine would too on that card, so do as if there were none, but ask again.
+  if (!line) return 0;
+  const bytes = Number(line.slice(LINE_MARK.length));
+  await Deno.writeTextFile(cardRecord(), JSON.stringify(bytes));
+  return bytes;
+}
+
+/** The files for `openEngine`, in its order. */
+export type Installed = { libraryDir: string; models: ModelFile[] };
+
+/** Whether nothing would have to be downloaded for `models`, by file sizes alone. */
+export async function looksInstalled(models: readonly SpeechModel[]): Promise<boolean> {
+  if (!enginePackage() || !await exists(engineDir())) return false;
+  const present = await Promise.all(models.map(looksPresent));
+  if (present.every(Boolean)) return true;
+  // The large one is left out where it would never run.
+  return models.length > 1 && present.at(-1)! && (await knownCard() ?? Infinity) < LARGE_MODEL_CARD;
+}
+
+/**
+ * Gets what is missing of the engine and `models`. Of several, a PC without a graphics card for the
+ * first gets only the last.
+ */
 export async function install(
-  model: SpeechModel,
+  models: readonly SpeechModel[],
   signal: AbortSignal,
   onProgress: (part: number) => void,
 ): Promise<Installed> {
   const libraryDir = await ensureEngine(signal);
-  const paths = modelPaths(model);
-  for (const path of paths) {
-    if (await verified(model, path)) return { libraryDir, modelPath: path };
+  const found = await Promise.all(models.map(async (model) => ({
+    model,
+    path: await presentPath(model),
+  })));
+  const wanted = found.length > 1 && !found[0]!.path && await askCard(libraryDir) < LARGE_MODEL_CARD
+    ? found.slice(-1)
+    : found;
+  const total = wanted.reduce((sum, { model, path }) => sum + (path ? 0 : model.size), 0);
+  let before = 0;
+  const files: ModelFile[] = [];
+  for (const { model, path } of wanted) {
+    const at = path ?? await download(model, signal, (bytes) => onProgress((before + bytes) / total));
+    if (!path) before += model.size;
+    files.push({ name: model.name, path: at, size: model.size, quick: model.quick === true });
   }
-  const path = paths[0]!;
+  return { libraryDir, models: files };
+}
+
+async function presentPath(model: SpeechModel): Promise<string | null> {
+  for (const path of modelPaths(model)) if (await verified(model, path)) return path;
+  return null;
+}
+
+async function download(
+  model: SpeechModel,
+  signal: AbortSignal,
+  onBytes: (bytes: number) => void,
+): Promise<string> {
+  const path = modelPaths(model)[0]!;
   const partial = `${path}.part`;
   await Deno.mkdir(dirname(path), { recursive: true });
   const url = `https://huggingface.co/${model.repo}/resolve/${model.revision}/${model.file}`;
-  await fetchTo(url, partial, signal, (bytes) => onProgress(bytes / model.size));
+  await fetchTo(url, partial, signal, onBytes);
   await Deno.rename(partial, path);
   if (!await verified(model, path)) {
     await Deno.remove(path);
     throw new Error("the speech model arrived damaged; try again");
   }
-  return { libraryDir, modelPath: path };
+  return path;
 }

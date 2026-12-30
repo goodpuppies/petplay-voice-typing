@@ -13,7 +13,7 @@ import { hideHudMessage, showHudMessage } from "@petplay/classes/toaster.ts";
 import { pressEnter, typeText } from "@petplay/classes/typeText.ts";
 import { BUTTON_ID, sanitizeConfig, type VoiceConfig, type VoiceStatus } from "./config.ts";
 import { install, looksInstalled } from "./downloads.ts";
-import { MODELS } from "./models.ts";
+import { modelsFor } from "./models.ts";
 import { type FromWorker, LINE_MARK, type ToWorker, type WorkerOptions } from "./protocol.ts";
 import { muteInVrchat, unmutedInVrchat } from "./vrchat.ts";
 
@@ -50,7 +50,7 @@ const state = actorState({
   problem: null as string | null,
 });
 
-const chosenModel = () => MODELS.find((model) => model.id === state.config.model)!;
+const chosenModels = () => modelsFor(state.config.model, state.config.device);
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const button = (shown: KeyboardButtonState) => void setKeyboardButton(BUTTON_ID, shown);
 
@@ -139,8 +139,8 @@ function stopWorker(): void {
 function heard(message: FromWorker): void {
   switch (message.is) {
     case "loaded":
-      state.runsOn = message.backend;
-      log.info("speech model loaded on {backend}", { backend: message.backend });
+      state.runsOn = `${message.backend} (${message.model})`;
+      log.info("{model} loaded on {backend}", { model: message.model, backend: message.backend });
       return;
     case "level":
       if (state.phase === "recording") button({ fill: message.level });
@@ -236,8 +236,8 @@ function finish(): void {
 
 /** Starts the process if the model is here; else gets it, and the user presses again after. */
 async function prepare(): Promise<boolean> {
-  const model = chosenModel();
-  const here = await looksInstalled(model);
+  const models = chosenModels();
+  const here = await looksInstalled(models);
   // Pressed twice, or changed in the settings meanwhile.
   if (state.phase !== "idle" || preparing) return false;
   const mine = preparing = new AbortController();
@@ -253,7 +253,7 @@ async function prepare(): Promise<boolean> {
   }
   try {
     let shown = 0;
-    const installed = await install(model, mine.signal, (part) => {
+    const installed = await install(models, mine.signal, (part) => {
       state.progress = part;
       const percent = Math.floor(part * 100);
       if (percent === shown) return;
@@ -267,7 +267,7 @@ async function prepare(): Promise<boolean> {
       });
     });
     state.installed = true;
-    worker = startWorker({ ...installed, modelSize: model.size, device: state.config.device });
+    worker = startWorker({ ...installed, device: state.config.device });
     if (here) return true;
     show("idle");
     void hideHudMessage(DOWNLOAD_MESSAGE);
@@ -318,7 +318,7 @@ async function updateConfig(patch: Partial<VoiceConfig>): Promise<VoiceStatus> {
     }
     stopWorker();
     state.problem = null;
-    state.installed = await looksInstalled(chosenModel());
+    state.installed = await looksInstalled(chosenModels());
   }
   return status();
 }
@@ -332,7 +332,7 @@ new PostMan(
   state,
   {
     __INIT__: () => {
-      void looksInstalled(chosenModel()).then((here) => state.installed = here);
+      void looksInstalled(chosenModels()).then((here) => state.installed = here);
     },
     BUTTON: press,
     GETSTATE: () => status(),

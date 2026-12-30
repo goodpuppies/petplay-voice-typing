@@ -1,5 +1,5 @@
 {
   "name": "Voice Typing",
-  "description": "A microphone on the keyboard that types what you say. Runs on this PC; downloads 2.2 GB on first use.",
+  "description": "A microphone on the keyboard that types what you say. Runs on this PC; downloads up to 2.9 GB on first use.",
   "main": "mod.ts"
 }

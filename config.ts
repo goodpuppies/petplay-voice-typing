@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_ID, MODELS } from "./models.ts";
+import { AUTO_MODEL_ID, MODELS, modelsFor } from "./models.ts";
 
 export const BUTTON_ID = "voice-typing";
 
@@ -6,11 +6,12 @@ export const BUTTON_ID = "voice-typing";
 export type Device = "auto" | "gpu" | "cpu";
 
 export type VoiceConfig = {
+  /** One of `MODELS`, or `AUTO_MODEL_ID`. */
   model: string;
   /** A code such as `fi`, or null to let the model detect it. */
   language: string | null;
   device: Device;
-  /** Type while you still talk (on a graphics card). */
+  /** Type while you still talk (a slow model only does on a graphics card). */
   live: boolean;
   /** Saying "press enter" or "enter press" presses Enter instead of being typed. */
   enterPress: boolean;
@@ -21,7 +22,7 @@ export type VoiceConfig = {
 };
 
 export const DEFAULT_CONFIG: VoiceConfig = {
-  model: DEFAULT_MODEL_ID,
+  model: AUTO_MODEL_ID,
   language: null,
   device: "auto",
   live: true,
@@ -32,11 +33,11 @@ export const DEFAULT_CONFIG: VoiceConfig = {
 
 export function sanitizeConfig(value: unknown): VoiceConfig {
   const v = (value ?? {}) as Partial<VoiceConfig>;
-  const model = MODELS.find((m) => m.id === v.model) ??
-    MODELS.find((m) => m.id === DEFAULT_CONFIG.model)!;
+  const model = MODELS.find((m) => m.id === v.model)?.id ?? AUTO_MODEL_ID;
+  const { languages } = modelsFor(model, "auto")[0]!;
   return {
-    model: model.id,
-    language: model.languages.includes(v.language ?? "") ? v.language! : null,
+    model,
+    language: languages.includes(v.language ?? "") ? v.language! : null,
     device: v.device === "gpu" || v.device === "cpu" ? v.device : "auto",
     live: v.live !== false,
     enterPress: v.enterPress === true,

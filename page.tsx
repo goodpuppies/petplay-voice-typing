@@ -9,7 +9,7 @@ import {
 } from "@petplay/classes/environment/ui/settingsControls.tsx";
 import { getAgentReplBaseUrl } from "@petplay/classes/utils.ts";
 import { DEFAULT_CONFIG, type Device, type VoiceConfig, type VoiceStatus } from "./config.ts";
-import { MODELS } from "./models.ts";
+import { AUTO_MODEL_ID, MODELS, modelsFor } from "./models.ts";
 
 async function send(type: string, payload: unknown = null): Promise<VoiceStatus | null> {
   try {
@@ -76,8 +76,10 @@ export default function VoiceTypingPage(
     setStatus((prev) => ({ ...prev, config: { ...prev.config, ...patch } }));
     void send("UPDATECONFIG", patch).then(take);
   };
-  const model = MODELS.find((m) => m.id === config.model) ?? MODELS[0]!;
-  const models = MODELS.map((m) => m.id);
+  const chosen = MODELS.find((m) => m.id === config.model);
+  const usable = modelsFor(config.model, config.device);
+  const model = usable[0]!;
+  const models = [AUTO_MODEL_ID, ...MODELS.map((m) => m.id)];
   const languages: (string | null)[] = [
     null,
     ...[...model.languages].sort((a, b) =>
@@ -112,11 +114,11 @@ export default function VoiceTypingPage(
           />
         )}
       </SettingCell>
-      <SettingCell row={1} title="Model" hint={model.hint}>
+      <SettingCell row={1} title="Model" hint={chosen?.hint ?? "Cohere 2.0 on the GPU, Cohere 2.0 Nano on the CPU"}>
         <Cycler
-          label={model.name}
-          onPrevious={() => update({ model: step(models, model.id, -1) })}
-          onNext={() => update({ model: step(models, model.id, 1) })}
+          label={chosen?.name ?? "Automatic"}
+          onPrevious={() => update({ model: step(models, config.model, -1) })}
+          onNext={() => update({ model: step(models, config.model, 1) })}
         />
       </SettingCell>
       <SettingCell row={2} title="Language" hint="What you speak">
@@ -137,7 +139,7 @@ export default function VoiceTypingPage(
         row={4}
         span={1}
         title="Type while you talk"
-        hint="On the GPU only"
+        hint={usable.at(-1)!.quick ? "Words appear as you speak" : "On the GPU only"}
         value={config.live}
         onChange={(live) => update({ live })}
       />

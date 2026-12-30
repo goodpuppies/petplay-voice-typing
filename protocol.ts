@@ -14,7 +14,8 @@ export type ToWorker =
   | { do: "stop" };
 
 export type FromWorker =
-  | { is: "loaded"; backend: string }
+  /** `model`: its name. */
+  | { is: "loaded"; backend: string; model: string }
   | { is: "level"; level: number }
   /** `text` in place of `over`, which was typed last, and then Enter if `enter`. Only at the recording's end unless `live`. */
   | { is: "words"; text: string; over: string; enter?: boolean }
@@ -23,11 +24,13 @@ export type FromWorker =
   /** `fatal`: the process is of no more use. */
   | { is: "error"; message: string; fatal: boolean };
 
+export type ModelFile = { name: string; path: string; size: number; quick: boolean };
+
 /** The process's arguments. */
 export type WorkerOptions = {
   libraryDir: string;
-  modelPath: string;
-  modelSize: number;
+  /** The best first. The last is for when there is no room for the others on a graphics card. */
+  models: ModelFile[];
   device: Device;
 };
 
