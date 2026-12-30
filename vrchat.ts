@@ -25,9 +25,10 @@ const WATCH_MS = 200;
 const RETRY_MS = 1_000;
 /**
  * VRChat tells of the avatar all the time, if only every few seconds when it stands still, but not
- * while a world loads. A press in the first moments of that does nothing, and is tried again.
+ * while a world loads. Silent for longer than a world takes, or from the start, it just does not
+ * talk to us, as after a restart of the VRChat mod; it still takes the voice button.
  */
-const LOADING_MS = 5_000;
+const LOADING_MS = { from: 5_000, to: 60_000 };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function askLink(): Promise<Link["osc"]> {
@@ -38,6 +39,12 @@ async function askLink(): Promise<Link["osc"]> {
     true,
   ) as Link;
   return osc?.connected ? osc : null;
+}
+
+/** By how long ago VRChat last sent anything, null if never. */
+export function isLoading(lastPacketAgeMs: number | null): boolean {
+  return lastPacketAgeMs !== null && lastPacketAgeMs > LOADING_MS.from &&
+    lastPacketAgeMs < LOADING_MS.to;
 }
 
 /** The running VRChat. */
@@ -55,7 +62,7 @@ async function vrchat(): Promise<Game | null> {
   const ports = { http: osc.targetHttpPort, osc: osc.targetOscPort };
   return {
     isMuted: () => isMuted(ports),
-    isInWorld: async () => ((await askLink())?.lastPacketAgeMs ?? Infinity) < LOADING_MS,
+    isInWorld: async () => !isLoading((await askLink())?.lastPacketAgeMs ?? null),
     pressVoice: () => pressVoice(ports),
   };
 }

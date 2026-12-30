@@ -6,7 +6,7 @@ import { graphicsMemory } from "./engine.ts";
 import { type Change, LiveText, words } from "./live.ts";
 import { openMicrophone } from "./microphone.ts";
 import { enginePackage, modelsFor } from "./models.ts";
-import { type Game, VrchatMute } from "./vrchat.ts";
+import { type Game, isLoading, VrchatMute } from "./vrchat.ts";
 
 /** Noise as loud as speech, with silence between `from` and `to` seconds. */
 function speech(seconds: number, from: number, to: number): Float32Array<ArrayBuffer> {
@@ -304,6 +304,10 @@ Deno.test("VRChat is muted while recording, and only then", async () => {
   await pause(300);
   await mute.stop();
   assertEquals(game, { muted: true, inWorld: true, presses: 2, unmuted: 0 });
+});
+
+Deno.test("a VRChat that never sends anything is not taken for one that loads", () => {
+  assertEquals([null, 0, 3_000, 10_000, 90_000].map(isLoading), [false, false, false, true, false]);
 });
 
 Deno.test("a recording started while a world loads is muted in the world", async () => {
